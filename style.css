@@ -1,0 +1,36 @@
+    :root {
+      --acacia-font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --acacia-font-heading: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --acacia-scale: 1;
+    }
+    * { box-sizing: border-box; }
+    html {
+      font-size: calc(16px * var(--acacia-scale, 1));
+    }
+    body {
+      font-family: var(--acacia-font-sans);
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, .font-heading {
+      font-family: var(--acacia-font-heading);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums lining-nums;
+      font-feature-settings: "tnum" 1, "lnum" 1;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(20, 21, 20, 0.15); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(20, 21, 20, 0.28); }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up { animation: fadeSlideUp 0.2s ease-out forwards; }
+    @keyframes drawerIn {
+      from { opacity: 0; transform: translateX(24px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .animate-drawer-in { animation: drawerIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
