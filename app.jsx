@@ -538,7 +538,7 @@
     // -------------------------------------------------------------------------
     // QUOTAS TAB VIEW (Interactive Quota Editor + Gap Analysis)
     // -------------------------------------------------------------------------
-    function QuotasView({ reps, timeframe, onUpdateQuota, onSelectRep, onAddRep, dark }) {
+    function QuotasView({ reps, timeframe, onUpdateQuota, onSelectRep, onAddRep, dark, canEditRep = () => true }) {
       const [editingId, setEditingId] = useState(null);
       const [draftVal, setDraftVal] = useState('');
 
@@ -637,6 +637,9 @@
                               </button>
                             </div>
                           ) : (
+                            !canEditRep(rep) ? (
+                              <span className="px-2 py-0.5" title="Only this person or an admin can change this target">${rep.quotaK}k</span>
+                            ) : (
                             <button
                               type="button"
                               onClick={(e) => startEdit(e, rep)}
@@ -645,6 +648,7 @@
                             >
                               ${rep.quotaK}k
                             </button>
+                            )
                           )}
                         </td>
                         <td className="py-3 px-3 text-right tabular-nums font-semibold">${rep.closedWonK}k</td>
@@ -679,6 +683,339 @@
     // -------------------------------------------------------------------------
     // ACTIVITY TAB VIEW (Per-Rep Activity Output + Live Deal Events)
     // -------------------------------------------------------------------------
+    // =========================================================================
+    // MY TARGETS TAB (each user plans their own targets per quarter)
+    // =========================================================================
+    function getPlanPeriods() {
+      const now = new Date();
+      let q = Math.floor(now.getMonth() / 3) + 1;
+      let y = now.getFullYear();
+      const out = [];
+      for (let i = 0; i < 4; i++) {
+        out.push({ key: `${y}-Q${q}`, label: `Q${q} ${y}`, current: i === 0 });
+        q += 1;
+        if (q > 4) { q = 1; y += 1; }
+      }
+      return out;
+    }
+
+    const PLAN_FIELDS = [
+      { id: 'revenueK', label: 'Revenue target', unit: '$k', hint: 'Closed-won revenue you commit to this quarter' },
+      { id: 'deals', label: 'Deals to win', unit: 'deals', hint: 'Number of deals you plan to close' },
+      { id: 'pipelineK', label: 'New pipeline to build', unit: '$k', hint: 'Open pipeline value you will create' },
+      { id: 'meetings', label: 'Demos & meetings', unit: 'meetings', hint: 'Customer demos / meetings you will hold' },
+    ];
+
+    function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateProfile, onLinkProfile, onSelectRep }) {
+      const periods = useMemo(() => getPlanPeriods(), []);
+      const myRep = me ? reps.find((r) => (r.userEmail || '').toLowerCase() === (me.email || '').toLowerCase()) : null;
+      const [pickedId, setPickedId] = useState('');
+      const [periodKey, setPeriodKey] = useState(periods[0].key);
+      const [draft, setDraft] = useState({ revenueK: '', deals: '', pipelineK: '', meetings: '', notes: '' });
+      const [pName, setPName] = useState(me ? me.name || '' : '');
+      const [pRole, setPRole] = useState('Account Executive');
+      const [pRegion, setPRegion] = useState('East');
+      const [linkId, setLinkId] = useState('');
+
+      const targetRep = reps.find((r) => r.id === pickedId) || myRep || (!me ? reps[0] : null) || null;
+      const period = periods.find((p) => p.key === periodKey) || periods[0];
+      const savedPlan = targetRep && targetRep.plan ? targetRep.plan[periodKey] : null;
+      const canEdit = !!targetRep && (!me || isManager || (myRep && myRep.id === targetRep.id));
+
+      useEffect(() => {
+        const p = savedPlan || {};
+        setDraft({
+          revenueK: p.revenueK != null ? String(p.revenueK) : '',
+          deals: p.deals != null ? String(p.deals) : '',
+          pipelineK: p.pipelineK != null ? String(p.pipelineK) : '',
+          meetings: p.meetings != null ? String(p.meetings) : '',
+          notes: p.notes || '',
+        });
+      }, [targetRep ? targetRep.id : '', periodKey, savedPlan ? savedPlan.updatedAt : '']);
+
+      const card = `rounded-2xl border ${dark ? 'bg-[#181919] border-zinc-800 text-zinc-100' : 'bg-white border-[#E6E8E5] text-[#141514]'}`;
+      const inputCls = `w-full h-10 px-3 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[#8BE0B0]/50 ${dark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-[#FAFBF9] border-[#E5E7E4]'}`;
+      const muted = dark ? 'text-zinc-400' : 'text-zinc-500';
+
+      // Signed in, but not on the team list yet -> set up profile (or link to an existing rep)
+      if (me && !myRep) {
+        const unlinked = reps.filter((r) => !r.userEmail);
+        return (
+          <div className={`${card} p-5 sm:p-7 animate-fade-up max-w-xl`}>
+            <h2 className="text-base font-semibold tracking-tight">Set up your profile</h2>
+            <p className={`text-xs mt-1 ${muted}`}>
+              Create your profile on the team so you can plan your own targets. Signed in as {me.email}.
+            </p>
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className={`block text-xs font-medium mb-1 ${muted}`}>Your name</label>
+                <input className={inputCls} value={pName} onChange={(e) => setPName(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${muted}`}>Role</label>
+                  <input className={inputCls} value={pRole} onChange={(e) => setPRole(e.target.value)} />
+                </div>
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${muted}`}>Region</label>
+                  <select className={inputCls} value={pRegion} onChange={(e) => setPRegion(e.target.value)}>
+                    {['East', 'West', 'Central', 'South', 'North', 'EMEA', 'APAC'].map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!pName.trim()}
+                onClick={() => onCreateProfile({ name: pName.trim(), role: pRole.trim(), region: pRegion })}
+                className="h-10 px-4 rounded-lg bg-[#141514] text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Create my profile
+              </button>
+            </div>
+            {unlinked.length > 0 && (
+              <div className={`mt-5 pt-4 border-t ${dark ? 'border-zinc-800' : 'border-[#EEF0EF]'}`}>
+                <label className={`block text-xs font-medium mb-1 ${muted}`}>Already on the team list? Pick yourself</label>
+                <div className="flex gap-2">
+                  <select className={inputCls} value={linkId} onChange={(e) => setLinkId(e.target.value)}>
+                    <option value="">Select your name…</option>
+                    {unlinked.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name} · {r.region}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!linkId}
+                    onClick={() => onLinkProfile(linkId)}
+                    className={`h-10 px-4 rounded-lg border text-sm font-semibold cursor-pointer disabled:opacity-50 ${dark ? 'border-zinc-700' : 'border-[#E5E7E4]'}`}
+                  >
+                    This is me
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (!targetRep) {
+        return (
+          <EmptyStateCard
+            icon={Icons.Target}
+            title="No team members yet"
+            description="Add an Account Executive first, then each person can plan their own targets here."
+            dark={dark}
+          />
+        );
+      }
+
+      // Actuals for the current quarter (unscaled, so they match the quarterly plan)
+      const won = deals.filter((d) => d.ownerId === targetRep.id && d.stage === 'Closed Won');
+      const open = deals.filter((d) => d.ownerId === targetRep.id && d.stage !== 'Closed Won');
+      const actual = {
+        revenueK: Math.round((targetRep.closedWonK || 0) + won.reduce((s, d) => s + (d.valueK || 0), 0)),
+        deals: Math.max(won.length, targetRep.wonCount || 0),
+        pipelineK: Math.round(open.reduce((s, d) => s + (d.valueK || 0), 0)),
+        meetings: targetRep.demos || 0,
+      };
+
+      const num = (v) => Math.max(0, parseFloat(v) || 0);
+      const draftRevenue = num(draft.revenueK);
+      const save = () => {
+        onSavePlan(targetRep.id, period, {
+          revenueK: draftRevenue,
+          deals: Math.round(num(draft.deals)),
+          pipelineK: num(draft.pipelineK),
+          meetings: Math.round(num(draft.meetings)),
+          notes: draft.notes.trim(),
+        });
+      };
+
+      return (
+        <div className="flex-1 flex flex-col gap-4 animate-fade-up min-h-0 overflow-y-auto pb-4">
+          {/* Header: who + which quarter */}
+          <div className={`${card} p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3`}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${targetRep.avatarBg} text-white text-xs font-semibold flex items-center justify-center shrink-0`}>
+                {targetRep.initials}
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate">
+                  {myRep && myRep.id === targetRep.id ? 'My targets' : `${targetRep.name}'s targets`}
+                </div>
+                <div className={`text-[11px] ${muted}`}>{targetRep.role} · {targetRep.region}</div>
+              </div>
+              {(isManager || !me) && reps.length > 1 && (
+                <select
+                  value={targetRep.id}
+                  onChange={(e) => setPickedId(e.target.value)}
+                  className={`ml-2 h-8 px-2 rounded-lg border text-xs outline-none ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-[#E5E7E4]'}`}
+                >
+                  {reps.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {periods.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => setPeriodKey(p.key)}
+                  className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer border transition-colors ${
+                    p.key === periodKey
+                      ? dark ? 'bg-[#8BE0B0] text-[#141514] border-[#8BE0B0]' : 'bg-[#141514] text-white border-[#141514]'
+                      : dark ? 'border-zinc-700 text-zinc-300 hover:bg-zinc-800' : 'border-[#E5E7E4] text-zinc-600 hover:bg-zinc-100'
+                  }`}
+                >
+                  {p.label}{p.current ? ' · now' : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Plan form */}
+          <div className={`${card} p-4 sm:p-6`}>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-base font-semibold tracking-tight">Plan for {period.label}</h2>
+                <p className={`text-xs mt-0.5 ${muted}`}>
+                  {savedPlan
+                    ? `Saved ${new Date(savedPlan.updatedAt).toLocaleDateString()}${savedPlan.updatedBy ? ' by ' + savedPlan.updatedBy : ''}`
+                    : 'Not planned yet'}
+                </p>
+              </div>
+              {!canEdit && <span className={`text-[11px] px-2 py-1 rounded-full ${dark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-600'}`}>View only</span>}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {PLAN_FIELDS.map((f) => (
+                <div key={f.id}>
+                  <label className="block text-xs font-semibold mb-1">{f.label} <span className={`font-normal ${muted}`}>({f.unit})</span></label>
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={!canEdit}
+                    value={draft[f.id]}
+                    onChange={(e) => setDraft((d) => ({ ...d, [f.id]: e.target.value }))}
+                    className={`${inputCls} disabled:opacity-60`}
+                    placeholder="0"
+                  />
+                  <div className={`text-[11px] mt-1 ${muted}`}>
+                    {f.id === 'revenueK' && draftRevenue > 0 ? `≈ $${Math.round((draftRevenue / 3) * 10) / 10}k per month · ` : ''}
+                    {f.hint}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4">
+              <label className="block text-xs font-semibold mb-1">How I will hit it <span className={`font-normal ${muted}`}>(plan / notes)</span></label>
+              <textarea
+                rows={3}
+                disabled={!canEdit}
+                value={draft.notes}
+                onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
+                className={`w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[#8BE0B0]/50 disabled:opacity-60 ${dark ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-[#FAFBF9] border-[#E5E7E4]'}`}
+                placeholder="Key accounts, campaigns, support you need…"
+              />
+            </div>
+            {canEdit && (
+              <div className="mt-4 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={save}
+                  className="h-10 px-5 rounded-lg bg-[#141514] text-white text-sm font-semibold cursor-pointer hover:opacity-90"
+                >
+                  Save {period.label} plan
+                </button>
+                {period.current && draftRevenue > 0 && (
+                  <span className={`text-[11px] ${muted}`}>Your quarterly revenue target will also update your quota on the leaderboard.</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Progress (current quarter only) */}
+          {period.current && (
+            <div className={`${card} p-4 sm:p-6`}>
+              <h2 className="text-base font-semibold tracking-tight mb-4">Progress this quarter</h2>
+              {!savedPlan ? (
+                <p className={`text-xs ${muted}`}>Save a plan for {period.label} to track your progress against it.</p>
+              ) : (
+                <div className="space-y-4">
+                  {PLAN_FIELDS.map((f) => {
+                    const target = savedPlan[f.id] || 0;
+                    const val = actual[f.id] || 0;
+                    const pct = target > 0 ? Math.round((val / target) * 100) : 0;
+                    return (
+                      <div key={f.id}>
+                        <div className="flex items-center justify-between text-xs mb-1.5">
+                          <span className="font-semibold">{f.label}</span>
+                          <span className={`tabular-nums ${muted}`}>
+                            {f.unit === '$k' ? `$${val}k` : val} of {target > 0 ? (f.unit === '$k' ? `$${target}k` : target) : 'no target'}
+                            {target > 0 ? ` · ${pct}%` : ''}
+                          </span>
+                        </div>
+                        <div className={`h-2 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-[#EEF0EF]'}`}>
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${Math.min(100, pct)}%`, backgroundColor: pct >= 100 ? '#44B684' : pct >= 60 ? '#8BE0B0' : '#F59E0B' }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Team overview for the selected quarter */}
+          <div className={`${card} p-4 sm:p-6`}>
+            <h2 className="text-base font-semibold tracking-tight mb-3">Team plans · {period.label}</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className={`text-left border-b ${dark ? 'text-zinc-500 border-zinc-800' : 'text-zinc-400 border-[#EEF0EF]'}`}>
+                    <th className="py-2 pr-3 font-medium">Person</th>
+                    <th className="py-2 px-3 font-medium text-right">Revenue</th>
+                    <th className="py-2 px-3 font-medium text-right">Deals</th>
+                    <th className="py-2 px-3 font-medium text-right">Pipeline</th>
+                    <th className="py-2 px-3 font-medium text-right">Meetings</th>
+                    <th className="py-2 pl-3 font-medium text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reps.map((r) => {
+                    const p = r.plan ? r.plan[periodKey] : null;
+                    return (
+                      <tr
+                        key={r.id}
+                        onClick={() => { if (isManager || !me) setPickedId(r.id); }}
+                        className={`border-b last:border-0 ${dark ? 'border-zinc-800' : 'border-[#F1F3F0]'} ${isManager || !me ? 'cursor-pointer' : ''} ${r.id === targetRep.id ? (dark ? 'bg-zinc-900/60' : 'bg-[#F7F9F6]') : ''}`}
+                      >
+                        <td className="py-2.5 pr-3 font-medium">{r.name}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `$${p.revenueK}k` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? p.deals : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `$${p.pipelineK}k` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? p.meetings : '—'}</td>
+                        <td className="py-2.5 pl-3 text-right">
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${p ? 'bg-[#8BE0B0]/25 text-[#2B875E]' : dark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-100 text-zinc-500'}`}>
+                            {p ? 'Planned' : 'Not planned'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     function ActivityView({ reps, deals, repsById, onSelectRep, onAddRep, dark }) {
       if (reps.length === 0) {
         return (
@@ -2208,6 +2545,75 @@
       // Scale rep numbers dynamically for Month / Quarter / Year views while preserving exact user-entered Quarter values
       const timeframeFactor = timeframe === 'Month' ? 1 / 3 : timeframe === 'Year' ? 4 : 1;
 
+      // Signed-in user (from sync.js). Admins can change anyone's targets; everyone else plans their own.
+      const me = window.AcxTeamSync && window.AcxTeamSync.user ? window.AcxTeamSync.user() : null;
+      const isManager = !me || /admin|owner|manager|director|head|ceo|founder/i.test(me.role || '');
+      const myRepId = me ? (appState.reps.find((r) => (r.userEmail || '').toLowerCase() === (me.email || '').toLowerCase()) || {}).id : null;
+      const canEditRep = (rep) => !me || isManager || rep.id === myRepId;
+
+      const savePlan = (repId, period, plan) => {
+        const rep = appState.reps.find((r) => r.id === repId);
+        if (!rep) return;
+        const entry = { ...plan, updatedAt: new Date().toISOString(), updatedBy: me ? me.email : '' };
+        setAppState((prev) => ({
+          ...prev,
+          reps: prev.reps.map((r) =>
+            r.id === repId
+              ? {
+                  ...r,
+                  plan: { ...(r.plan || {}), [period.key]: entry },
+                  quotaK: period.current && plan.revenueK > 0 ? Math.max(1, Math.round(plan.revenueK)) : r.quotaK,
+                }
+              : r
+          ),
+          notifications: [
+            {
+              id: `n-${Date.now()}`,
+              category: 'Quotas',
+              title: `${rep.name} planned ${period.label} targets`,
+              desc: `$${plan.revenueK}k revenue · ${plan.deals} deals · $${plan.pipelineK}k new pipeline`,
+              time: 'Just now',
+              unread: true,
+              repId,
+            },
+            ...prev.notifications,
+          ],
+        }));
+        showToast(`Saved ${period.label} plan for ${rep.name}`);
+      };
+
+      const createMyProfile = ({ name, role, region }) => {
+        if (!me) return;
+        const id = `rep-${Date.now()}`;
+        const newRep = {
+          id,
+          name,
+          initials: getInitials(name),
+          avatarBg: AVATAR_GRADIENTS[appState.reps.length % AVATAR_GRADIENTS.length],
+          role: role || 'Account Executive',
+          region: region || 'East',
+          quotaK: 500,
+          closedWonK: 0,
+          wonCount: 0,
+          winRate: 0,
+          calls: 0,
+          emails: 0,
+          demos: 0,
+          userEmail: me.email,
+        };
+        setAppState((prev) => ({ ...prev, reps: [...prev.reps, newRep] }));
+        showToast(`Welcome, ${name} — plan your targets below`);
+      };
+
+      const linkMyProfile = (repId) => {
+        if (!me) return;
+        setAppState((prev) => ({
+          ...prev,
+          reps: prev.reps.map((r) => (r.id === repId ? { ...r, userEmail: me.email } : r)),
+        }));
+        showToast('Linked to your profile');
+      };
+
       const computedReps = useMemo(() => {
         return appState.reps
           .map((rep) => {
@@ -3148,7 +3554,7 @@
               {/* Sub-Navigation Tabs (Shown for Team Performance) */}
               {activeNav === 'Team Performance' && (
                 <div className={`flex items-center gap-6 border-b mb-5 shrink-0 ${dark ? 'border-zinc-800' : 'border-[#E5E7E4]'}`}>
-                  {['Leaderboard', 'Quotas', 'Activity'].map((tab) => {
+                  {['Leaderboard', 'Quotas', 'My Targets', 'Activity'].map((tab) => {
                     const isTabActive = activeTab === tab;
                     return (
                       <button
@@ -3222,6 +3628,20 @@
                   onSelectRep={openRepDrawer}
                   onAddRep={() => openCreateModal('Add Rep')}
                   dark={dark}
+                  canEditRep={canEditRep}
+                />
+              )}
+
+              {activeNav === 'Team Performance' && activeTab === 'My Targets' && (
+                <MyTargetsView
+                  reps={appState.reps}
+                  deals={appState.deals}
+                  me={me}
+                  isManager={isManager}
+                  dark={dark}
+                  onSavePlan={savePlan}
+                  onCreateProfile={createMyProfile}
+                  onLinkProfile={linkMyProfile}
                 />
               )}
 

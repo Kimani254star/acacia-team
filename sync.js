@@ -136,6 +136,7 @@
       user = {
         email: email,
         name: d.name || d.fullName || d.username || email,
+        role: String(d.role || ""),
         companyId: d.companyId || row.company_id,
         companyName: d.companyName || company
       };
@@ -329,7 +330,7 @@
     }
     var saved = null;
     try { saved = JSON.parse(lsGet(USER_KEY) || "null"); } catch (e) {}
-    if (saved && saved.companyId && sessions().length) { user = saved; afterLogin(); }
+    if (saved && saved.companyId && saved.role !== undefined && sessions().length) { user = saved; afterLogin(); }
     else showLogin("");
   }
 
