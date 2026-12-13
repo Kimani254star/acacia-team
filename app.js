@@ -11,6 +11,101 @@ const INITIAL_APP_STATE = {
   sequences: [],
   notifications: []
 };
+const PERIOD_PRESETS = [
+  { key: "thisFY", label: "This financial year" },
+  { key: "lastFY", label: "Last financial year" },
+  { key: "ytd", label: "Year to date" },
+  { key: "thisMonth", label: "This month" },
+  { key: "lastMonth", label: "Last month" },
+  { key: "thisQuarter", label: "This quarter" },
+  { key: "lastQuarter", label: "Last quarter" },
+  { key: "last30", label: "Last 30 days" },
+  { key: "last90", label: "Last 90 days" },
+  { key: "last12m", label: "Last 12 months" },
+  { key: "thisWeek", label: "This week" },
+  { key: "today", label: "Today" },
+  { key: "all", label: "All time" },
+  { key: "custom", label: "Custom range..." }
+];
+function toISODate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+function fromISODate(str) {
+  if (!str) return null;
+  const parts = str.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+function computePeriodRange(key, customFrom, customTo, now = /* @__PURE__ */ new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  const mk = (a2, b2) => ({ from: toISODate(a2), to: toISODate(b2) });
+  let r;
+  switch (key) {
+    case "thisFY": {
+      const startYear = m >= 9 ? y : y - 1;
+      r = mk(new Date(startYear, 9, 1), new Date(startYear + 1, 8, 30));
+      break;
+    }
+    case "lastFY": {
+      const startYear = (m >= 9 ? y : y - 1) - 1;
+      r = mk(new Date(startYear, 9, 1), new Date(startYear + 1, 8, 30));
+      break;
+    }
+    case "ytd": {
+      const startYear = m >= 9 ? y : y - 1;
+      r = mk(new Date(startYear, 9, 1), today);
+      break;
+    }
+    case "thisMonth":
+      r = mk(new Date(y, m, 1), new Date(y, m + 1, 0));
+      break;
+    case "lastMonth":
+      r = mk(new Date(y, m - 1, 1), new Date(y, m, 0));
+      break;
+    case "thisQuarter": {
+      const qs = Math.floor(m / 3) * 3;
+      r = mk(new Date(y, qs, 1), new Date(y, qs + 3, 0));
+      break;
+    }
+    case "lastQuarter": {
+      const qs = Math.floor(m / 3) * 3 - 3;
+      r = mk(new Date(y, qs, 1), new Date(y, qs + 3, 0));
+      break;
+    }
+    case "last30":
+      r = mk(new Date(y, m, today.getDate() - 29), today);
+      break;
+    case "last90":
+      r = mk(new Date(y, m, today.getDate() - 89), today);
+      break;
+    case "last12m":
+      r = mk(new Date(y, m - 12, today.getDate() + 1), today);
+      break;
+    case "thisWeek": {
+      const dow = (today.getDay() + 6) % 7;
+      r = mk(new Date(y, m, today.getDate() - dow), new Date(y, m, today.getDate() - dow + 6));
+      break;
+    }
+    case "today":
+      r = mk(today, today);
+      break;
+    case "custom":
+      r = { from: customFrom || "", to: customTo || "" };
+      break;
+    default:
+      r = { from: "", to: "" };
+  }
+  const a = fromISODate(r.from);
+  const b = fromISODate(r.to);
+  let days = 365;
+  if (a && b && b >= a) days = Math.round((b - a) / 864e5) + 1;
+  return { from: r.from, to: r.to, days };
+}
 const AVATAR_GRADIENTS = [
   "from-emerald-700 to-teal-900",
   "from-slate-800 to-zinc-950",
@@ -1256,7 +1351,9 @@ function DetailDrawer({ drawerState, repsById, deals, onDeleteRep, onClose, dark
 function App() {
   const [dark, setDark] = useState(false);
   const [activeNav, setActiveNav] = useState("Team Performance");
-  const [timeframe, setTimeframe] = useState("Quarter");
+  const [periodKey, setPeriodKey] = useState("last30");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [activeTab, setActiveTab] = useState("Leaderboard");
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -1394,7 +1491,12 @@ function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
-  const timeframeFactor = timeframe === "Month" ? 1 / 3 : timeframe === "Year" ? 4 : 1;
+  const periodRange = useMemo(
+    () => computePeriodRange(periodKey, customFrom, customTo),
+    [periodKey, customFrom, customTo]
+  );
+  const timeframe = periodKey === "custom" ? periodRange.from && periodRange.to ? `${periodRange.from} to ${periodRange.to}` : "custom range" : (PERIOD_PRESETS.find((p) => p.key === periodKey) || PERIOD_PRESETS[7]).label;
+  const timeframeFactor = Math.max(periodRange.days / 91.25, 0.01);
   const me = window.AcxTeamSync && window.AcxTeamSync.user ? window.AcxTeamSync.user() : null;
   const isManager = !me || /admin|owner|manager|director|head|ceo|founder/i.test(me.role || "");
   const myRepId = me ? (appState.reps.find((r) => (r.userEmail || "").toLowerCase() === (me.email || "").toLowerCase()) || {}).id : null;
@@ -1502,7 +1604,7 @@ function App() {
         attainmentPct: 0,
         attainmentSub: "0 of quota",
         aeCount: 0,
-        periodLabel: timeframe === "Month" ? "Closed won this month" : timeframe === "Year" ? "Closed won year to date" : "Closed won this quarter"
+        periodLabel: `Closed won \xB7 ${timeframe.toLowerCase()}`
       };
     }
     const totalWon = computedReps.reduce((s, r) => s + r.closedWonK, 0);
@@ -1513,7 +1615,7 @@ function App() {
       attainmentPct,
       attainmentSub: `${atQuotaCount} of quota`,
       aeCount,
-      periodLabel: timeframe === "Month" ? "Closed won this month" : timeframe === "Year" ? "Closed won year to date" : "Closed won this quarter"
+      periodLabel: `Closed won \xB7 ${timeframe.toLowerCase()}`
     };
   }, [computedReps, timeframe]);
   const unreadCount = useMemo(
@@ -1886,25 +1988,49 @@ function App() {
         /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2.5 min-w-0" }, /* @__PURE__ */ React.createElement("div", { className: "w-8 h-8 rounded-full bg-[#EAF8F1] text-[#2B875E] text-xs font-bold flex items-center justify-center shrink-0" }, "AC"), /* @__PURE__ */ React.createElement("div", { className: "min-w-0" }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold truncate" }, "Acacia Workspace"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400 truncate" }, "Revenue Operations"))),
         /* @__PURE__ */ React.createElement(Icons.More, { className: "w-3.5 h-3.5 text-zinc-400 shrink-0" })
       ))
-    ), /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0 lg:h-[calc(100vh-32px)] flex flex-col lg:overflow-y-auto pr-0.5" }, /* @__PURE__ */ React.createElement("header", { className: "flex flex-wrap items-center justify-between gap-3 pb-4 shrink-0" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-1.5 text-xs" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.section), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.title), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: `font-semibold ${dark ? "text-white" : "text-[#141514]"}` }, moduleMeta.leaf)), /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement(
-      "div",
+    ), /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0 lg:h-[calc(100vh-32px)] flex flex-col lg:overflow-y-auto pr-0.5" }, /* @__PURE__ */ React.createElement("header", { className: "flex flex-wrap items-center justify-between gap-3 pb-4 shrink-0" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-1.5 text-xs" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.section), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.title), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: `font-semibold ${dark ? "text-white" : "text-[#141514]"}` }, moduleMeta.leaf)), /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement(
+      "select",
       {
-        className: `inline-flex items-center p-0.5 rounded-full border ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E5E7E4]"}`
+        value: periodKey,
+        onChange: (e) => {
+          const k = e.target.value;
+          if (k === "custom" && !customFrom && !customTo) {
+            setCustomFrom(periodRange.from);
+            setCustomTo(periodRange.to);
+          }
+          setPeriodKey(k);
+        },
+        "aria-label": "Period",
+        className: `px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer outline-none ${dark ? "bg-[#181919] border-zinc-800 text-zinc-200" : "bg-white border-[#E5E7E4] text-[#141514]"}`
       },
-      ["Month", "Quarter", "Year"].map((tf) => {
-        const active = timeframe === tf;
-        return /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            key: tf,
-            type: "button",
-            onClick: () => setTimeframe(tf),
-            className: `px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${active ? "bg-[#141514] text-white" : dark ? "text-zinc-400 hover:text-white" : "text-zinc-600 hover:text-[#141514]"}`
-          },
-          tf
-        );
-      })
-    ), /* @__PURE__ */ React.createElement("div", { className: "relative" }, /* @__PURE__ */ React.createElement(
+      PERIOD_PRESETS.map((p) => /* @__PURE__ */ React.createElement("option", { key: p.key, value: p.key }, p.label))
+    ), /* @__PURE__ */ React.createElement(
+      "input",
+      {
+        type: "date",
+        value: periodKey === "custom" ? customFrom : periodRange.from,
+        onChange: (e) => {
+          if (periodKey !== "custom") setCustomTo(periodRange.to);
+          setCustomFrom(e.target.value);
+          setPeriodKey("custom");
+        },
+        "aria-label": "From date",
+        className: `px-2.5 py-1 rounded-full border text-xs outline-none ${dark ? "bg-[#181919] border-zinc-800 text-zinc-200" : "bg-white border-[#E5E7E4] text-[#141514]"}`
+      }
+    ), /* @__PURE__ */ React.createElement("span", { className: "text-xs text-zinc-400" }, "to"), /* @__PURE__ */ React.createElement(
+      "input",
+      {
+        type: "date",
+        value: periodKey === "custom" ? customTo : periodRange.to,
+        onChange: (e) => {
+          if (periodKey !== "custom") setCustomFrom(periodRange.from);
+          setCustomTo(e.target.value);
+          setPeriodKey("custom");
+        },
+        "aria-label": "To date",
+        className: `px-2.5 py-1 rounded-full border text-xs outline-none ${dark ? "bg-[#181919] border-zinc-800 text-zinc-200" : "bg-white border-[#E5E7E4] text-[#141514]"}`
+      }
+    )), /* @__PURE__ */ React.createElement("div", { className: "relative" }, /* @__PURE__ */ React.createElement(
       "button",
       {
         type: "button",
