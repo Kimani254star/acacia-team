@@ -280,6 +280,38 @@
     });
   }
 
+  // Invoices saved in Acacia Books (company_state key "invoices"): only what is needed to credit a sale to a sales person.
+  async function fetchInvoices() {
+    if (!user) return [];
+    var r = await fetch(BASE + "company_state?company_id=eq." + encodeURIComponent(user.companyId) +
+      "&key=eq.invoices&select=value", { headers: headers() });
+    if (authFailed(r)) throw { auth: true };
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var rows = await r.json();
+    var v = rows && rows[0] ? rows[0].value : null;
+    for (var n = 0; typeof v === "string" && n < 4; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    if (!Array.isArray(v)) return [];
+    var num = function (x) { var f = parseFloat(x); return isFinite(f) ? f : 0; };
+    var out = [];
+    v.forEach(function (inv) {
+      if (!inv || !inv.salesPerson) return;
+      var status = String(inv.status || "").toLowerCase();
+      if (inv.pendingApproval === true || /^(draft|pending|pending approval|rejected|cancelled|canceled|void|voided)$/.test(status)) return;
+      var cur = String(inv.currency || "KES").toUpperCase();
+      var rate = (cur === "KES" || cur === "KSH") ? 1 : (num(inv.exchangeRate) || num(inv.currencyRate) || 1);
+      var total = num(inv.total) || (num(inv.subtotal) + num(inv.vat));
+      out.push({
+        id: String(inv.id || inv.invoiceNumber || inv.number || out.length),
+        number: String(inv.invoiceNumber || inv.number || ""),
+        customer: String(inv.customerName || inv.customer || ""),
+        date: String(inv.date || "").slice(0, 10),
+        salesPerson: String(inv.salesPerson),
+        total: total * rate
+      });
+    });
+    return out;
+  }
+
   async function push() {
     if (!user || pushing) { dirty = true; return; }
     pushing = true; dirty = false;
@@ -420,7 +452,8 @@
     user: function () { return user; },
     logout: logout,
     syncNow: function () { return push(); },
-    employees: function () { return fetchEmployees(); }
+    employees: function () { return fetchEmployees(); },
+    invoices: function () { return fetchInvoices(); }
   };
 
   function init() {

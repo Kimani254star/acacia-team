@@ -28,6 +28,14 @@ const PERIOD_PRESETS = [
   { key: "all", label: "All time" },
   { key: "custom", label: "Custom range..." }
 ];
+function matchInvoiceToRep(inv, reps, employees) {
+  const raw = String(inv.salesPerson || "").trim().toLowerCase();
+  const emp = employees.find((e) => e.key.toLowerCase() === raw || (e.name || "").toLowerCase() === raw) || null;
+  const wantName = (emp ? emp.name : String(inv.salesPerson || "")).trim().toLowerCase();
+  const wantEmail = emp && emp.email ? emp.email.toLowerCase() : "";
+  const rep = reps.find((r) => emp && r.employeeKey && r.employeeKey === emp.key) || wantEmail && reps.find((r) => (r.userEmail || "").toLowerCase() === wantEmail) || reps.find((r) => (r.name || "").trim().toLowerCase() === wantName) || null;
+  return { rep, emp, label: emp ? emp.name : String(inv.salesPerson || "").trim() };
+}
 function toISODate(d) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -1464,6 +1472,7 @@ function App() {
   }, []);
   const [employees, setEmployees] = useState([]);
   const [empState, setEmpState] = useState("loading");
+  const [invoices, setInvoices] = useState([]);
   const loadEmployees = () => {
     const sync = window.AcxTeamSync;
     if (!sync || typeof sync.employees !== "function") {
@@ -1475,6 +1484,10 @@ function App() {
       setEmployees(list);
       setEmpState("ok");
     }).catch(() => setEmpState("error"));
+    if (typeof sync.invoices === "function") {
+      sync.invoices().then((list) => setInvoices(list)).catch(() => {
+      });
+    }
   };
   useEffect(() => {
     loadEmployees();
@@ -1493,6 +1506,7 @@ function App() {
   const [confirmResetWorkspace, setConfirmResetWorkspace] = useState(false);
   const [fName, setFName] = useState("");
   const [fSecondary, setFSecondary] = useState("");
+  const [fEmployeeKey, setFEmployeeKey] = useState("");
   const [fRegionOrCategory, setFRegionOrCategory] = useState("East");
   const [fQuotaOrValue, setFQuotaOrValue] = useState("");
   const [fClosedWon, setFClosedWon] = useState("");
@@ -1510,6 +1524,7 @@ function App() {
     var _a, _b;
     setFName("");
     setFSecondary("");
+    setFEmployeeKey("");
     setFRegionOrCategory(
       type === "Add Rep" ? "East" : type === "Add Contact" ? "Champion" : type === "Add Company" ? "Enterprise" : type === "Create Task" ? "High" : type === "Schedule Event" ? "Deal Review" : "Outbound"
     );
@@ -1674,6 +1689,33 @@ function App() {
     }));
     showToast("Linked to your profile");
   };
+  const invoiceSales = useMemo(() => {
+    const byRep = {};
+    const unmatchedMap = {};
+    let matchedCount = 0;
+    let matchedK = 0;
+    invoices.forEach((inv) => {
+      if (periodRange.from && inv.date && inv.date < periodRange.from) return;
+      if (periodRange.to && inv.date && inv.date > periodRange.to) return;
+      const { rep, emp, label } = matchInvoiceToRep(inv, appState.reps, employees);
+      const k = (inv.total || 0) / 1e3;
+      if (rep) {
+        const cur = byRep[rep.id] || { k: 0, count: 0 };
+        cur.k += k;
+        cur.count += 1;
+        byRep[rep.id] = cur;
+        matchedCount += 1;
+        matchedK += k;
+      } else if (label) {
+        const key = label.toLowerCase();
+        const cur = unmatchedMap[key] || { label, emp, k: 0, count: 0 };
+        cur.k += k;
+        cur.count += 1;
+        unmatchedMap[key] = cur;
+      }
+    });
+    return { byRep, unmatched: Object.values(unmatchedMap), matchedCount, matchedK };
+  }, [invoices, employees, appState.reps, periodRange.from, periodRange.to]);
   const computedReps = useMemo(() => {
     return appState.reps.map((rep) => {
       const pipelineWonK = appState.deals.filter((d) => d.ownerId === rep.id && d.stage === "Closed Won").reduce((s, d) => s + (d.valueK || 0), 0);
@@ -1682,12 +1724,10 @@ function App() {
       ).length;
       const baseQuarterWonK = (rep.closedWonK || 0) + pipelineWonK;
       const baseQuarterQuotaK = rep.quotaK || 100;
-      const closedWonK = Math.round(baseQuarterWonK * timeframeFactor);
+      const fromInvoices = invoiceSales.byRep[rep.id] || { k: 0, count: 0 };
+      const closedWonK = Math.round(baseQuarterWonK * timeframeFactor + fromInvoices.k);
       const quotaK = Math.max(1, Math.round(baseQuarterQuotaK * timeframeFactor));
-      const wonCount = Math.max(
-        pipelineWonCount,
-        Math.round((rep.wonCount || 0) * timeframeFactor)
-      );
+      const wonCount = Math.max(pipelineWonCount, Math.round((rep.wonCount || 0) * timeframeFactor)) + fromInvoices.count;
       const attainment = quotaK > 0 ? Math.round(closedWonK / quotaK * 100) : 0;
       return {
         ...rep,
@@ -1697,7 +1737,7 @@ function App() {
         attainment
       };
     }).sort((a, b) => b.closedWonK - a.closedWonK || b.attainment - a.attainment);
-  }, [appState.reps, appState.deals, timeframeFactor]);
+  }, [appState.reps, appState.deals, timeframeFactor, invoiceSales]);
   const repsById = useMemo(() => {
     const map = {};
     computedReps.forEach((r) => {
@@ -1760,7 +1800,8 @@ function App() {
         winRate: Math.min(100, Math.max(0, parseInt(fWinRate, 10) || 0)),
         calls: 0,
         emails: 0,
-        demos: 0
+        demos: 0,
+        employeeKey: fEmployeeKey || ""
       };
       setAppState((prev) => ({
         ...prev,
@@ -2351,7 +2392,47 @@ function App() {
         tab,
         isTabActive && /* @__PURE__ */ React.createElement("span", { className: `absolute left-0 right-0 -bottom-[1px] h-[2px] rounded-full ${dark ? "bg-white" : "bg-[#141514]"}` })
       );
-    })), activeNav === "Team Performance" && activeTab === "Leaderboard" && (computedReps.length === 0 ? /* @__PURE__ */ React.createElement(
+    })), activeNav === "Team Performance" && (invoiceSales.matchedCount > 0 || invoiceSales.unmatched.length > 0) && /* @__PURE__ */ React.createElement("div", { className: `mb-4 p-3.5 rounded-2xl border text-xs shrink-0 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "font-semibold" }, "Books invoices \xB7 ", timeframe, ": ", invoiceSales.matchedCount, " invoice", invoiceSales.matchedCount === 1 ? "" : "s", ", $", Math.round(invoiceSales.matchedK), "k credited to reps as closed won"), invoiceSales.unmatched.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-2 flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Sales persons without a rep:"), invoiceSales.unmatched.map((u) => /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        key: u.label,
+        type: "button",
+        onClick: () => {
+          const id = `rep-${Date.now()}-${Math.floor(Math.random() * 1e3)}`;
+          setAppState((prev) => ({
+            ...prev,
+            reps: [
+              ...prev.reps,
+              {
+                id,
+                name: u.label,
+                initials: getInitials(u.label),
+                avatarBg: AVATAR_GRADIENTS[prev.reps.length % AVATAR_GRADIENTS.length],
+                role: u.emp && u.emp.position || "Sales",
+                region: "East",
+                quotaK: 500,
+                closedWonK: 0,
+                wonCount: 0,
+                winRate: 0,
+                calls: 0,
+                emails: 0,
+                demos: 0,
+                employeeKey: u.emp && u.emp.key || ""
+              }
+            ]
+          }));
+          showToast(`Added ${u.label} as a rep`);
+        },
+        className: `px-2.5 py-1 rounded-full border cursor-pointer ${dark ? "border-zinc-700 text-zinc-200" : "border-[#E5E7E4] text-zinc-700 hover:bg-zinc-50"}`
+      },
+      "+ ",
+      u.label,
+      " (",
+      u.count,
+      " \xB7 $",
+      Math.round(u.k),
+      "k)"
+    )))), activeNav === "Team Performance" && activeTab === "Leaderboard" && (computedReps.length === 0 ? /* @__PURE__ */ React.createElement(
       EmptyStateCard,
       {
         icon: Icons.Users,
@@ -2640,7 +2721,23 @@ function App() {
         className: `px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer ${createModalType === type ? "bg-[#141514] text-white" : dark ? "bg-zinc-900 text-zinc-400" : "bg-[#F4F5F2] text-zinc-600"}`
       },
       type
-    ))), /* @__PURE__ */ React.createElement("form", { onSubmit: handleQuickCreateSubmit, className: "space-y-3 text-xs" }, createModalType === "Add Rep" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Full Name *"), /* @__PURE__ */ React.createElement(
+    ))), /* @__PURE__ */ React.createElement("form", { onSubmit: handleQuickCreateSubmit, className: "space-y-3 text-xs" }, createModalType === "Add Rep" && /* @__PURE__ */ React.createElement(React.Fragment, null, employees.length > 0 && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Pick from Books employees"), /* @__PURE__ */ React.createElement(
+      "select",
+      {
+        value: fEmployeeKey,
+        onChange: (e) => {
+          const emp = employees.find((x) => x.key === e.target.value);
+          setFEmployeeKey(e.target.value);
+          if (emp) {
+            setFName(emp.name);
+            if (emp.position) setFSecondary(emp.position);
+          }
+        },
+        className: `w-full px-3 py-2 rounded-xl border outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
+      },
+      /* @__PURE__ */ React.createElement("option", { value: "" }, "Type a name instead"),
+      employees.map((emp) => /* @__PURE__ */ React.createElement("option", { key: emp.key, value: emp.key }, emp.name, emp.position ? ` \xB7 ${emp.position}` : ""))
+    )), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Full Name *"), /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "text",

@@ -38,6 +38,21 @@
       { key: 'custom', label: 'Custom range...' },
     ];
 
+    // Credit Books invoices to reps. An invoice's sales person is an employee id (or a name); a rep matches
+    // that employee by saved employee link, by email, or by name.
+    function matchInvoiceToRep(inv, reps, employees) {
+      const raw = String(inv.salesPerson || '').trim().toLowerCase();
+      const emp = employees.find((e) => e.key.toLowerCase() === raw || (e.name || '').toLowerCase() === raw) || null;
+      const wantName = (emp ? emp.name : String(inv.salesPerson || '')).trim().toLowerCase();
+      const wantEmail = emp && emp.email ? emp.email.toLowerCase() : '';
+      const rep =
+        reps.find((r) => emp && r.employeeKey && r.employeeKey === emp.key) ||
+        (wantEmail && reps.find((r) => (r.userEmail || '').toLowerCase() === wantEmail)) ||
+        reps.find((r) => (r.name || '').trim().toLowerCase() === wantName) ||
+        null;
+      return { rep, emp, label: emp ? emp.name : String(inv.salesPerson || '').trim() };
+    }
+
     function toISODate(d) {
       const y = d.getFullYear();
       const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -2715,6 +2730,7 @@
       // Employees come from Acacia Books (same company, same login)
       const [employees, setEmployees] = useState([]);
       const [empState, setEmpState] = useState('loading');
+      const [invoices, setInvoices] = useState([]);
       const loadEmployees = () => {
         const sync = window.AcxTeamSync;
         if (!sync || typeof sync.employees !== 'function') {
@@ -2729,6 +2745,12 @@
             setEmpState('ok');
           })
           .catch(() => setEmpState('error'));
+        if (typeof sync.invoices === 'function') {
+          sync
+            .invoices()
+            .then((list) => setInvoices(list))
+            .catch(() => {});
+        }
       };
       useEffect(() => {
         loadEmployees();
@@ -2751,6 +2773,7 @@
       // Universal Quick Create Form States
       const [fName, setFName] = useState('');
       const [fSecondary, setFSecondary] = useState('');
+      const [fEmployeeKey, setFEmployeeKey] = useState('');
       const [fRegionOrCategory, setFRegionOrCategory] = useState('East');
       const [fQuotaOrValue, setFQuotaOrValue] = useState('');
       const [fClosedWon, setFClosedWon] = useState('');
@@ -2769,6 +2792,7 @@
       const openCreateModal = (type) => {
         setFName('');
         setFSecondary('');
+        setFEmployeeKey('');
         setFRegionOrCategory(
           type === 'Add Rep' ? 'East' :
           type === 'Add Contact' ? 'Champion' :
@@ -2971,6 +2995,35 @@
         showToast('Linked to your profile');
       };
 
+      // Sales from Books invoices that fall in the chosen period, credited to each rep
+      const invoiceSales = useMemo(() => {
+        const byRep = {};
+        const unmatchedMap = {};
+        let matchedCount = 0;
+        let matchedK = 0;
+        invoices.forEach((inv) => {
+          if (periodRange.from && inv.date && inv.date < periodRange.from) return;
+          if (periodRange.to && inv.date && inv.date > periodRange.to) return;
+          const { rep, emp, label } = matchInvoiceToRep(inv, appState.reps, employees);
+          const k = (inv.total || 0) / 1000;
+          if (rep) {
+            const cur = byRep[rep.id] || { k: 0, count: 0 };
+            cur.k += k;
+            cur.count += 1;
+            byRep[rep.id] = cur;
+            matchedCount += 1;
+            matchedK += k;
+          } else if (label) {
+            const key = label.toLowerCase();
+            const cur = unmatchedMap[key] || { label, emp, k: 0, count: 0 };
+            cur.k += k;
+            cur.count += 1;
+            unmatchedMap[key] = cur;
+          }
+        });
+        return { byRep, unmatched: Object.values(unmatchedMap), matchedCount, matchedK };
+      }, [invoices, employees, appState.reps, periodRange.from, periodRange.to]);
+
       const computedReps = useMemo(() => {
         return appState.reps
           .map((rep) => {
@@ -2985,12 +3038,11 @@
             const baseQuarterWonK = (rep.closedWonK || 0) + pipelineWonK;
             const baseQuarterQuotaK = rep.quotaK || 100;
 
-            const closedWonK = Math.round(baseQuarterWonK * timeframeFactor);
+            const fromInvoices = invoiceSales.byRep[rep.id] || { k: 0, count: 0 };
+            const closedWonK = Math.round(baseQuarterWonK * timeframeFactor + fromInvoices.k);
             const quotaK = Math.max(1, Math.round(baseQuarterQuotaK * timeframeFactor));
-            const wonCount = Math.max(
-              pipelineWonCount,
-              Math.round((rep.wonCount || 0) * timeframeFactor)
-            );
+            const wonCount =
+              Math.max(pipelineWonCount, Math.round((rep.wonCount || 0) * timeframeFactor)) + fromInvoices.count;
             const attainment = quotaK > 0 ? Math.round((closedWonK / quotaK) * 100) : 0;
 
             return {
@@ -3002,7 +3054,7 @@
             };
           })
           .sort((a, b) => b.closedWonK - a.closedWonK || b.attainment - a.attainment);
-      }, [appState.reps, appState.deals, timeframeFactor]);
+      }, [appState.reps, appState.deals, timeframeFactor, invoiceSales]);
 
       const repsById = useMemo(() => {
         const map = {};
@@ -3077,6 +3129,7 @@
             calls: 0,
             emails: 0,
             demos: 0,
+            employeeKey: fEmployeeKey || '',
           };
           setAppState((prev) => ({
             ...prev,
@@ -3954,6 +4007,54 @@
                 </div>
               )}
 
+              {activeNav === 'Team Performance' && (invoiceSales.matchedCount > 0 || invoiceSales.unmatched.length > 0) && (
+                <div className={`mb-4 p-3.5 rounded-2xl border text-xs shrink-0 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
+                  <div className="font-semibold">
+                    Books invoices · {timeframe}: {invoiceSales.matchedCount} invoice{invoiceSales.matchedCount === 1 ? '' : 's'}, ${Math.round(invoiceSales.matchedK)}k credited to reps as closed won
+                  </div>
+                  {invoiceSales.unmatched.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="text-zinc-400">Sales persons without a rep:</span>
+                      {invoiceSales.unmatched.map((u) => (
+                        <button
+                          key={u.label}
+                          type="button"
+                          onClick={() => {
+                            const id = `rep-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+                            setAppState((prev) => ({
+                              ...prev,
+                              reps: [
+                                ...prev.reps,
+                                {
+                                  id,
+                                  name: u.label,
+                                  initials: getInitials(u.label),
+                                  avatarBg: AVATAR_GRADIENTS[prev.reps.length % AVATAR_GRADIENTS.length],
+                                  role: (u.emp && u.emp.position) || 'Sales',
+                                  region: 'East',
+                                  quotaK: 500,
+                                  closedWonK: 0,
+                                  wonCount: 0,
+                                  winRate: 0,
+                                  calls: 0,
+                                  emails: 0,
+                                  demos: 0,
+                                  employeeKey: (u.emp && u.emp.key) || '',
+                                },
+                              ],
+                            }));
+                            showToast(`Added ${u.label} as a rep`);
+                          }}
+                          className={`px-2.5 py-1 rounded-full border cursor-pointer ${dark ? 'border-zinc-700 text-zinc-200' : 'border-[#E5E7E4] text-zinc-700 hover:bg-zinc-50'}`}
+                        >
+                          + {u.label} ({u.count} · ${Math.round(u.k)}k)
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* ---------------------------------------------------------------
                   ACTIVE SUB-MODULE VIEW ROUTER
                  --------------------------------------------------------------- */}
@@ -4334,6 +4435,28 @@
                 <form onSubmit={handleQuickCreateSubmit} className="space-y-3 text-xs">
                   {createModalType === 'Add Rep' && (
                     <>
+                      {employees.length > 0 && (
+                        <div>
+                          <label className="block font-medium text-zinc-400 mb-1">Pick from Books employees</label>
+                          <select
+                            value={fEmployeeKey}
+                            onChange={(e) => {
+                              const emp = employees.find((x) => x.key === e.target.value);
+                              setFEmployeeKey(e.target.value);
+                              if (emp) {
+                                setFName(emp.name);
+                                if (emp.position) setFSecondary(emp.position);
+                              }
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl border outline-none ${dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'}`}
+                          >
+                            <option value="">Type a name instead</option>
+                            {employees.map((emp) => (
+                              <option key={emp.key} value={emp.key}>{emp.name}{emp.position ? ` · ${emp.position}` : ''}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block font-medium text-zinc-400 mb-1">Full Name *</label>
