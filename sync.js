@@ -64,60 +64,136 @@
     if (tone !== "err" && tone !== "warn") pill._t = setTimeout(function () { pill.style.opacity = "0"; }, 2200);
   }
 
-  /* ---------- sign-in ---------- */
-  function showLogin(message) {
-    var old = document.getElementById("acxTeamLogin");
-    if (old) old.remove();
-    var last = {};
-    try { last = JSON.parse(lsGet(USER_KEY) || "{}") || {}; } catch (e) {}
-    var o = document.createElement("div");
-    o.id = "acxTeamLogin";
-    o.innerHTML =
-      '<form class="acx-card" autocomplete="on">' +
-      '<div class="acx-logo">A</div>' +
-      '<h1>Acacia Team Performance</h1>' +
-      '<p class="acx-sub">Sign in with your Acacia Books login</p>' +
-      '<label>Company name<input id="acxCo" type="text" autocomplete="organization" required></label>' +
-      '<label>Email<input id="acxEm" type="email" autocomplete="username" required></label>' +
-      '<label>Password<input id="acxPw" type="password" autocomplete="current-password" required></label>' +
-      '<p class="acx-err" id="acxErr"></p>' +
-      '<button type="submit" id="acxGo">Sign in</button>' +
-      '</form>';
-    var css = document.createElement("style");
-    css.textContent =
-      "#acxTeamLogin{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:#F4F5F2;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#141514}" +
-      "#acxTeamLogin .acx-card{width:min(400px,100%);background:#fff;border:1px solid #E6E8E5;border-radius:20px;padding:28px;box-shadow:0 12px 40px rgba(20,21,20,.08);display:flex;flex-direction:column;gap:12px}" +
-      "#acxTeamLogin .acx-logo{width:40px;height:40px;border-radius:12px;background:#141514;color:#8BE0B0;display:grid;place-items:center;font-weight:700}" +
-      "#acxTeamLogin h1{margin:4px 0 0;font-size:20px;font-weight:700;letter-spacing:-.01em}" +
-      "#acxTeamLogin .acx-sub{margin:0 0 4px;font-size:13px;color:#6b7280}" +
-      "#acxTeamLogin label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:#3f3f46}" +
-      "#acxTeamLogin input{height:42px;border:1px solid #E5E7E4;border-radius:10px;padding:0 12px;font:inherit;font-size:14px;color:#141514;background:#FAFBF9;outline:none}" +
-      "#acxTeamLogin input:focus{border-color:#44B684;box-shadow:0 0 0 3px rgba(139,224,176,.35)}" +
-      "#acxTeamLogin button{height:44px;border:0;border-radius:10px;background:#141514;color:#fff;font:inherit;font-weight:600;font-size:14px;cursor:pointer;margin-top:4px}" +
-      "#acxTeamLogin button:disabled{opacity:.6;cursor:wait}" +
-      "#acxTeamLogin .acx-err{min-height:16px;margin:0;font-size:12px;color:#b91c1c}" +
-      "@media (prefers-color-scheme:dark){#acxTeamLogin{background:#0F1010;color:#f4f4f5}#acxTeamLogin .acx-card{background:#181919;border-color:#27272a;box-shadow:none}#acxTeamLogin label{color:#d4d4d8}#acxTeamLogin input{background:#0F1010;border-color:#3f3f46;color:#f4f4f5}#acxTeamLogin button{background:#8BE0B0;color:#141514}#acxTeamLogin .acx-logo{background:#8BE0B0;color:#141514}#acxTeamLogin .acx-sub{color:#a1a1aa}}";
-    o.appendChild(css);
-    document.body.appendChild(o);
+  /* ---------- landing page + login (same as Acacia Books) ---------- */
+  var BOOKS_URL = "https://acacia-books.vercel.app/";
+  var landingEl = null, landingLoaded = false, landingHtml = null;
 
-    var co = o.querySelector("#acxCo"), em = o.querySelector("#acxEm"), pw = o.querySelector("#acxPw"),
-        err = o.querySelector("#acxErr"), go = o.querySelector("#acxGo");
-    co.value = last.companyName || "";
-    em.value = last.email || "";
-    err.textContent = message || "";
-    (co.value ? (em.value ? pw : em) : co).focus();
+  function openBooks() { try { W.open(BOOKS_URL, "_blank", "noopener"); } catch (e) {} }
 
-    o.querySelector("form").addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      err.textContent = "";
-      go.disabled = true; go.textContent = "Signing in…";
-      login(co.value.trim(), em.value.trim().toLowerCase(), pw.value).then(function (res) {
-        go.disabled = false; go.textContent = "Sign in";
-        if (res.ok) { o.remove(); afterLogin(); }
-        else err.textContent = res.error;
-      });
+  function ensureLanding() {
+    if (landingEl) return landingEl;
+    landingEl = document.createElement("div");
+    landingEl.id = "acaciaLanding";
+    landingEl.setAttribute("style", "position:fixed;inset:0;z-index:40;display:none;background:#fff");
+    document.body.appendChild(landingEl);
+    return landingEl;
+  }
+  W.acaciaShowLanding = function () {
+    var el = ensureLanding();
+    if (!landingLoaded) {
+      landingLoaded = true;
+      var f = document.createElement("iframe");
+      f.title = "Acacia home";
+      f.setAttribute("style", "width:100%;height:100%;border:0;display:block");
+      el.appendChild(f);
+      fetch("landing.html").then(function (r) { return r.text(); }).then(function (t) {
+        // tell the landing page it is hosted by another app (links to other apps open in a new tab)
+        landingHtml = t.replace("<head>", "<head><script>window.__acxApp=\"team\"<\/script>");
+        f.srcdoc = landingHtml;
+      }).catch(function () { landingLoaded = false; });
+    }
+    el.style.display = "block";
+    try { var w = el.querySelector("iframe").contentWindow; if (w && w.refreshSignInLabel) w.refreshSignInLabel(); } catch (e) {}
+  };
+  W.acaciaHideLanding = function () { if (landingEl) landingEl.style.display = "none"; };
+  W.acaciaGoHome = W.acaciaShowLanding;
+
+  function refreshLandingLabel() {
+    try { var w = landingEl && landingEl.querySelector("iframe").contentWindow; if (w && w.refreshSignInLabel) w.refreshSignInLabel(); } catch (e) {}
+  }
+
+  function ensureLoginModal() {
+    if (document.getElementById("loginModal")) return;
+    var m = document.createElement("div");
+    m.id = "loginModal";
+    m.className = "fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50";
+    m.setAttribute("style", "z-index:50");
+    m.innerHTML =
+      '<div class="bg-white rounded-lg shadow-lg max-w-sm w-full p-6 relative" style="max-width:24rem;width:100%;background:#fff;border-radius:.5rem;padding:1.5rem;position:relative;color:#111827">' +
+      '<button type="button" id="loginClose" class="absolute top-2 right-2 text-gray-500 hover:text-gray-700" style="position:absolute;top:.5rem;right:.5rem;color:#6b7280;cursor:pointer;background:none;border:0">✕</button>' +
+      '<h2 id="loginTitle" class="text-sm font-bold text-blue-900 mb-4 text-center" style="font-size:.875rem;font-weight:700;color:#1e3a8a;margin-bottom:1rem;text-align:center">Login</h2>' +
+      '<div id="loginForm">' +
+        '<input autocomplete="email" class="w-full border p-2 mb-3 rounded" id="loginEmail" placeholder="Email" type="email" style="width:100%;border:1px solid #d1d5db;padding:.5rem;margin-bottom:.75rem;border-radius:.25rem;color:#111827;background:#fff">' +
+        '<input autocomplete="organization" class="w-full border p-2 mb-3 rounded" id="loginCompanyId" placeholder="Company Name" style="width:100%;border:1px solid #d1d5db;padding:.5rem;margin-bottom:.75rem;border-radius:.25rem;color:#111827;background:#fff">' +
+        '<input autocomplete="current-password" class="w-full border p-2 mb-3 rounded" id="loginPass" placeholder="Password" type="password" style="width:100%;border:1px solid #d1d5db;padding:.5rem;margin-bottom:.75rem;border-radius:.25rem;color:#111827;background:#fff">' +
+        '<p id="loginErr" class="text-sm" style="min-height:1rem;font-size:.875rem;color:#dc2626;margin:0 0 .5rem"></p>' +
+        '<button type="button" id="loginGo" class="w-full bg-blue-900 text-white py-2 rounded mb-2" style="width:100%;background:#1e3a8a;color:#fff;padding:.5rem;border-radius:.25rem;margin-bottom:.5rem;cursor:pointer;border:0">Login</button>' +
+        '<p class="text-sm flex justify-between" style="display:flex;justify-content:space-between;font-size:.875rem">' +
+          '<a class="text-blue-600 hover:underline" href="#" id="loginCreateLink" style="display:none;color:#2563eb">Create account</a>' +
+          '<a class="text-blue-600 hover:underline" href="#" id="loginForgot" style="color:#2563eb">Forgot Password?</a>' +
+        '</p>' +
+      '</div>' +
+      '<div id="resetForm" class="hidden mt-4" style="display:none;margin-top:1rem">' +
+        '<p class="mb-2 text-sm text-gray-700" style="font-size:.875rem;color:#374151;margin-bottom:.5rem">Your Acacia Team login is your Acacia Books login. Reset your password in Acacia Books, then come back here and sign in with the new password.</p>' +
+        '<button type="button" id="resetOpenBooks" class="w-full bg-yellow-600 text-white py-2 rounded mb-2" style="width:100%;background:#ca8a04;color:#fff;padding:.5rem;border-radius:.25rem;margin-bottom:.5rem;cursor:pointer;border:0">Open Acacia Books</button>' +
+        '<p class="text-sm text-right" style="font-size:.875rem;text-align:right"><a class="text-blue-600 hover:underline" href="#" id="resetBack" style="color:#2563eb">Back to Login</a></p>' +
+      '</div>' +
+      '</div>';
+    document.body.appendChild(m);
+    var $ = function (id) { return document.getElementById(id); };
+    $("loginClose").onclick = function () { W.closeLogin(); };
+    $("loginGo").onclick = function () { W.handleLogin(); };
+    $("loginCreateLink").onclick = function (e) { e.preventDefault(); W.showRegisterForm(); };
+    $("loginForgot").onclick = function (e) { e.preventDefault(); W.showResetForm(); };
+    $("resetBack").onclick = function (e) { e.preventDefault(); W.hideResetForm(); };
+    $("resetOpenBooks").onclick = openBooks;
+    ["loginEmail", "loginCompanyId", "loginPass"].forEach(function (id) {
+      $(id).addEventListener("keydown", function (e) { if (e.key === "Enter") W.handleLogin(); });
     });
   }
+
+  W.openLogin = function (message) {
+    ensureLoginModal();
+    var $ = function (id) { return document.getElementById(id); };
+    var link = $("loginCreateLink");
+    if (link) link.style.display = W.__acxAllowCreate ? "" : "none";
+    W.__acxAllowCreate = false;
+    $("loginForm").style.display = "";
+    $("resetForm").style.display = "none";
+    $("loginTitle").textContent = "Login";
+    $("loginErr").textContent = typeof message === "string" ? message : "";
+    var last = {};
+    try { last = JSON.parse(lsGet(USER_KEY) || "{}") || {}; } catch (e) {}
+    if (!$("loginEmail").value) $("loginEmail").value = last.email || "";
+    if (!$("loginCompanyId").value) $("loginCompanyId").value = last.companyName || "";
+    var m = $("loginModal");
+    m.classList.remove("hidden"); m.classList.add("flex");
+  };
+  W.closeLogin = function () {
+    var m = document.getElementById("loginModal");
+    if (m) { m.classList.add("hidden"); m.classList.remove("flex"); }
+  };
+  W.showRegisterForm = function () { openBooks(); };   // accounts and companies are created in Acacia Books
+  W.choosePlan = function () { openBooks(); };
+  W.showResetForm = function () {
+    document.getElementById("loginForm").style.display = "none";
+    document.getElementById("resetForm").style.display = "";
+    document.getElementById("loginTitle").textContent = "Reset Password";
+  };
+  W.hideResetForm = function () {
+    document.getElementById("resetForm").style.display = "none";
+    document.getElementById("loginForm").style.display = "";
+    document.getElementById("loginTitle").textContent = "Login";
+  };
+
+  W.handleLogin = async function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var email = ($("loginEmail").value || "").trim().toLowerCase();
+    var pass = ($("loginPass").value || "").trim();
+    var company = ($("loginCompanyId").value || "").trim();
+    var err = $("loginErr"), go = $("loginGo");
+    err.textContent = "";
+    if (!email) { err.textContent = "❌ Enter your email"; return; }
+    if (!company) { err.textContent = "❌ Enter your company name"; return; }
+    go.disabled = true; go.textContent = "Signing in…";
+    var res = await login(company, email, pass);
+    go.disabled = false; go.textContent = "Login";
+    if (!res.ok) { err.textContent = res.error; return; }
+    $("loginPass").value = "";
+    W.closeLogin();
+    W.acaciaHideLanding();
+    afterLogin();
+  };
 
   async function login(company, email, password) {
     try {
@@ -129,7 +205,7 @@
       if (r.status === 404) return { ok: false, error: "Sign-in is not available on this server yet." };
       if (!r.ok) return { ok: false, error: "Could not sign in. Please try again." };
       var rows = await r.json();
-      if (!Array.isArray(rows) || !rows.length) return { ok: false, error: "Wrong company, email or password." };
+      if (!Array.isArray(rows) || !rows.length) return { ok: false, error: "❌ Invalid email, company name or password" };
       var row = rows[0];
       rows.forEach(function (x) { if (x && x.session) addSession(x.session); });
       var d = row.data || {};
@@ -141,6 +217,7 @@
         companyName: d.companyName || company
       };
       lsSet(USER_KEY, JSON.stringify(user));
+      lsSet("loggedInUser", JSON.stringify(user));
       return { ok: true };
     } catch (e) {
       return { ok: false, error: "No internet connection. Check your network and try again." };
@@ -296,9 +373,10 @@
   function signOutToLogin(message) {
     started = false; clearTimeout(pushTimer); pushTimer = null; clearInterval(pollTimer);
     user = null;
-    lsDel(SESS_KEY);
+    lsDel(SESS_KEY); lsDel("loggedInUser");
     if (W.__acxTeamRoot) { try { W.__acxTeamRoot.unmount(); } catch (e) {} W.__acxTeamRoot = null; }
-    showLogin(message);
+    W.acaciaShowLanding();
+    W.openLogin(message);
     return false;
   }
 
@@ -311,7 +389,7 @@
           body: JSON.stringify({ p_token: t }) });
       } catch (e) {}
     });
-    lsDel(STATE_KEY); lsDel(UPDATED_KEY); lsDel(COMPANY_MARK); lsDel(USER_KEY);
+    lsDel(STATE_KEY); lsDel(UPDATED_KEY); lsDel(COMPANY_MARK); lsDel(USER_KEY); lsDel("loggedInUser");
     W.location.reload();
   }
 
@@ -330,8 +408,12 @@
     }
     var saved = null;
     try { saved = JSON.parse(lsGet(USER_KEY) || "null"); } catch (e) {}
-    if (saved && saved.companyId && saved.role !== undefined && sessions().length) { user = saved; afterLogin(); }
-    else showLogin("");
+    if (saved && saved.companyId && saved.role !== undefined && sessions().length) {
+      user = saved; lsSet("loggedInUser", JSON.stringify(saved)); afterLogin();
+    } else {
+      lsDel("loggedInUser");
+      W.acaciaShowLanding();            // same landing page as Acacia Books; its Sign In opens the login
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
