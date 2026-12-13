@@ -280,9 +280,36 @@
     });
   }
 
-  // Invoices saved in Acacia Books (company_state key "invoices"): only what is needed to credit a sale to a sales person.
+  // Books default (base) currency and exchange rates, read the same way Books does:
+  // base = appBaseCurrency (or orgInfo.baseCurrency, else KES); rates = Books' built-in table + the company's saved exchangeRates.
+  var DEFAULT_RATES = { USD: 129, EUR: 140, GBP: 163, JPY: 0.86, AUD: 84, CAD: 94, CHF: 145, CNY: 17.8, INR: 1.52, NZD: 77, SGD: 96, ZAR: 7.2, KRW: 0.093, MXN: 7.1, BRL: 23.5, RUB: 1.4, TRY: 3.9, NOK: 12.2, SEK: 12.4, DKK: 18.8, SAR: 34.4, AED: 35.1, HKD: 16.6, UGX: 0.035, TZS: 0.05, RWF: 0.095, ETB: 1.05, NGN: 0.085, GHS: 8.6, EGP: 2.6, QAR: 35.4, KWD: 420, BHD: 342, OMR: 335, ZMW: 4.8 };
+  function loose(v) { for (var n = 0; typeof v === "string" && n < 4; n++) { try { v = JSON.parse(v); } catch (e) { break; } } return v; }
+  function normCur(c) { c = String(c || "KES").replace(/^"|"$/g, "").trim().toUpperCase(); return (c === "KSH" || c === "KSHS" || !c) ? "KES" : c; }
+
+  async function fetchCurrency() {
+    if (!user) return { base: "KES", rates: { KES: 1 } };
+    var r = await fetch(BASE + "company_state?company_id=eq." + encodeURIComponent(user.companyId) +
+      "&key=in.(appBaseCurrency,orgInfo,exchangeRates)&select=key,value", { headers: headers() });
+    if (authFailed(r)) throw { auth: true };
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var rows = await r.json(), got = {};
+    (Array.isArray(rows) ? rows : []).forEach(function (row) { got[row.key] = loose(row.value); });
+    var org = got.orgInfo && typeof got.orgInfo === "object" && !Array.isArray(got.orgInfo) ? got.orgInfo : {};
+    var base = normCur(got.appBaseCurrency || org.baseCurrency || "KES");
+    var stored = got.exchangeRates && typeof got.exchangeRates === "object" && !Array.isArray(got.exchangeRates) ? got.exchangeRates : {};
+    var rates = {};
+    Object.keys(DEFAULT_RATES).forEach(function (k) { rates[k] = DEFAULT_RATES[k]; });
+    Object.keys(stored).forEach(function (k) { var v = Number(stored[k]); if (v > 0 && isFinite(v)) rates[normCur(k)] = v; });
+    rates.KES = 1;
+    return { base: base, rates: rates };
+  }
+
+  // Invoices saved in Acacia Books (company_state key "invoices"), already converted to the Books default currency
+  // the way Books does it: an invoice in the base currency is taken as is; any other currency goes through KES
+  // (the invoice's own exchange rate) and then into the base currency.
   async function fetchInvoices() {
     if (!user) return [];
+    var cur = await fetchCurrency();
     var r = await fetch(BASE + "company_state?company_id=eq." + encodeURIComponent(user.companyId) +
       "&key=eq.invoices&select=value", { headers: headers() });
     if (authFailed(r)) throw { auth: true };
@@ -292,13 +319,18 @@
     for (var n = 0; typeof v === "string" && n < 4; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
     if (!Array.isArray(v)) return [];
     var num = function (x) { var f = parseFloat(x); return isFinite(f) ? f : 0; };
+    var toBase = function (total, code, exRate) {
+      if (code === cur.base) return total;
+      var kes = code === "KES" ? total : total * (exRate || cur.rates[code] || 1);
+      var rb = cur.rates[cur.base];
+      return rb ? kes / rb : kes;
+    };
     var out = [];
     v.forEach(function (inv) {
       if (!inv || !inv.salesPerson) return;
       var status = String(inv.status || "").toLowerCase();
       if (inv.pendingApproval === true || /^(draft|pending|pending approval|rejected|cancelled|canceled|void|voided)$/.test(status)) return;
-      var cur = String(inv.currency || "KES").toUpperCase();
-      var rate = (cur === "KES" || cur === "KSH") ? 1 : (num(inv.exchangeRate) || num(inv.currencyRate) || 1);
+      var code = normCur(inv.currency);
       var total = num(inv.total) || (num(inv.subtotal) + num(inv.vat));
       out.push({
         id: String(inv.id || inv.invoiceNumber || inv.number || out.length),
@@ -306,7 +338,7 @@
         customer: String(inv.customerName || inv.customer || ""),
         date: String(inv.date || "").slice(0, 10),
         salesPerson: String(inv.salesPerson),
-        total: total * rate
+        total: toBase(total, code, num(inv.exchangeRate) || num(inv.currencyRate))
       });
     });
     return out;
@@ -453,7 +485,8 @@
     logout: logout,
     syncNow: function () { return push(); },
     employees: function () { return fetchEmployees(); },
-    invoices: function () { return fetchInvoices(); }
+    invoices: function () { return fetchInvoices(); },
+    currency: function () { return fetchCurrency(); }
   };
 
   function init() {

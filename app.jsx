@@ -38,6 +38,14 @@
       { key: 'custom', label: 'Custom range...' },
     ];
 
+    // Money display follows the Books default currency (KES -> "KSh ", USD -> "$", ...)
+    const CUR = { code: 'KES', sym: 'KSh ' };
+    function currencySymbol(code) {
+      const c = String(code || 'KES').toUpperCase();
+      const map = { KES: 'KSh ', USD: '$', EUR: '€', GBP: '£', JPY: '¥', INR: '₹', CNY: 'CN¥', ZAR: 'R ', NGN: '₦' };
+      return map[c] || c + ' ';
+    }
+
     // Credit Books invoices to reps. An invoice's sales person is an employee id (or a name); a rep matches
     // that employee by saved employee link, by email, or by name.
     function matchInvoiceToRep(inv, reps, employees) {
@@ -495,7 +503,7 @@
                   {second.name}
                 </div>
                 <div className="text-[11.5px] mt-0.5 tabular-nums text-zinc-500">
-                  ${second.closedWonK}k · {second.attainment}%
+                  {CUR.sym}{second.closedWonK}k · {second.attainment}%
                 </div>
                 <div className={`w-full h-28 sm:h-36 lg:h-40 mt-3.5 rounded-xl transition-colors ${dark ? 'bg-zinc-900 border border-zinc-800 group-hover:bg-zinc-800' : 'bg-[#141514] group-hover:bg-[#232523]'}`} />
               </button>
@@ -526,7 +534,7 @@
                   {first.name}
                 </div>
                 <div className={`text-[11.5px] mt-0.5 tabular-nums font-medium ${dark ? 'text-emerald-300' : 'text-zinc-600'}`}>
-                  ${first.closedWonK}k · {first.attainment}%
+                  {CUR.sym}{first.closedWonK}k · {first.attainment}%
                 </div>
                 <div className="w-full h-36 sm:h-48 lg:h-52 mt-3.5 rounded-xl bg-[#8BE0B0] group-hover:bg-[#7AD5A2] transition-colors" />
               </button>
@@ -559,7 +567,7 @@
                   {third.name}
                 </div>
                 <div className="text-[11.5px] mt-0.5 tabular-nums text-zinc-500">
-                  ${third.closedWonK}k · {third.attainment}%
+                  {CUR.sym}{third.closedWonK}k · {third.attainment}%
                 </div>
                 <div className={`w-full h-24 sm:h-32 lg:h-36 mt-3.5 rounded-xl transition-colors ${dark ? 'bg-zinc-800/90 group-hover:bg-zinc-700' : 'bg-[#E5E7E6] group-hover:bg-[#DCE0DE]'}`} />
               </button>
@@ -644,7 +652,7 @@
                       {rep.attainment}%
                     </span>
                     <span className={`text-[13px] font-semibold tabular-nums w-14 text-right ${dark ? 'text-white' : 'text-[#141514]'}`}>
-                      ${rep.closedWonK}k
+                      {CUR.sym}{rep.closedWonK}k
                     </span>
                   </div>
                 </button>
@@ -758,7 +766,7 @@
                             </div>
                           ) : (
                             !canEditRep(rep) ? (
-                              <span className="px-2 py-0.5" title="Only this person or an admin can change this target">${rep.quotaK}k</span>
+                              <span className="px-2 py-0.5" title="Only this person or an admin can change this target">{CUR.sym}{rep.quotaK}k</span>
                             ) : (
                             <button
                               type="button"
@@ -766,14 +774,14 @@
                               title="Click to edit quota target"
                               className={`px-2 py-0.5 rounded hover:underline decoration-dashed underline-offset-4 cursor-pointer ${dark ? 'hover:bg-zinc-800' : 'hover:bg-zinc-100'}`}
                             >
-                              ${rep.quotaK}k
+                              {CUR.sym}{rep.quotaK}k
                             </button>
                             )
                           )}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-semibold">${rep.closedWonK}k</td>
+                        <td className="py-3 px-3 text-right tabular-nums font-semibold">{CUR.sym}{rep.closedWonK}k</td>
                         <td className={`py-3 px-3 text-right tabular-nums font-medium ${gap >= 0 ? 'text-[#2B875E]' : 'text-amber-600'}`}>
-                          {gap >= 0 ? `+$${gap}k` : `-$${Math.abs(gap)}k`}
+                          {gap >= 0 ? `+${CUR.sym}${gap}k` : `-${CUR.sym}${Math.abs(gap)}k`}
                         </td>
                         <td className="py-3 pl-4">
                           <div className="flex items-center gap-2.5">
@@ -1012,7 +1020,7 @@
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {PLAN_FIELDS.map((f) => (
                 <div key={f.id}>
-                  <label className="block text-xs font-semibold mb-1">{f.label} <span className={`font-normal ${muted}`}>({f.unit})</span></label>
+                  <label className="block text-xs font-semibold mb-1">{f.label} <span className={`font-normal ${muted}`}>({f.unit === '$k' ? `${CUR.code} k` : f.unit})</span></label>
                   <input
                     type="number"
                     min="0"
@@ -1023,7 +1031,7 @@
                     placeholder="0"
                   />
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {f.id === 'revenueK' && draftRevenue > 0 ? `≈ $${Math.round((draftRevenue / 3) * 10) / 10}k per month · ` : ''}
+                    {f.id === 'revenueK' && draftRevenue > 0 ? `≈ ${CUR.sym}${Math.round((draftRevenue / 3) * 10) / 10}k per month · ` : ''}
                     {f.hint}
                   </div>
                 </div>
@@ -1073,7 +1081,7 @@
                         <div className="flex items-center justify-between text-xs mb-1.5">
                           <span className="font-semibold">{f.label}</span>
                           <span className={`tabular-nums ${muted}`}>
-                            {f.unit === '$k' ? `$${val}k` : val} of {target > 0 ? (f.unit === '$k' ? `$${target}k` : target) : 'no target'}
+                            {f.unit === '$k' ? `${CUR.sym}${val}k` : val} of {target > 0 ? (f.unit === '$k' ? `${CUR.sym}${target}k` : target) : 'no target'}
                             {target > 0 ? ` · ${pct}%` : ''}
                           </span>
                         </div>
@@ -1116,9 +1124,9 @@
                         className={`border-b last:border-0 ${dark ? 'border-zinc-800' : 'border-[#F1F3F0]'} ${isManager || !me ? 'cursor-pointer' : ''} ${r.id === targetRep.id ? (dark ? 'bg-zinc-900/60' : 'bg-[#F7F9F6]') : ''}`}
                       >
                         <td className="py-2.5 pr-3 font-medium">{r.name}</td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `$${p.revenueK}k` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `${CUR.sym}${p.revenueK}k` : '—'}</td>
                         <td className="py-2.5 px-3 text-right tabular-nums">{p ? p.deals : '—'}</td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `$${p.pipelineK}k` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `${CUR.sym}${p.pipelineK}k` : '—'}</td>
                         <td className="py-2.5 px-3 text-right tabular-nums">{p ? p.meetings : '—'}</td>
                         <td className="py-2.5 pl-3 text-right">
                           <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${p ? 'bg-[#8BE0B0]/25 text-[#2B875E]' : dark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-100 text-zinc-500'}`}>
@@ -1215,7 +1223,7 @@
                         <div className="text-xs leading-relaxed flex-1">
                           <span className="font-semibold">{owner?.name || 'Unassigned'}</span>{' '}
                           <span className="text-zinc-400">updated</span>{' '}
-                          <span className="font-semibold">{deal.company} (${deal.valueK}k)</span>
+                          <span className="font-semibold">{deal.company} ({CUR.sym}{deal.valueK}k)</span>
                           <div className="flex items-center justify-between mt-2">
                             <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]">
                               {deal.stage}
@@ -1280,9 +1288,9 @@
         <div className="flex-1 flex flex-col gap-5 animate-fade-up">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {[
-              { label: 'Total ARR & Bookings', value: `$${totalArrK}k`, delta: `${closedWonDeals.length} won deals` },
-              { label: 'Open Pipeline', value: `$${openPipelineK}k`, delta: `${openDeals.length} active opps` },
-              { label: 'Pipeline Coverage', value: `${coverage}x`, delta: totalQuotaK > 0 ? `vs $${totalQuotaK}k quota` : 'Add quota targets' },
+              { label: 'Total ARR & Bookings', value: `${CUR.sym}${totalArrK}k`, delta: `${closedWonDeals.length} won deals` },
+              { label: 'Open Pipeline', value: `${CUR.sym}${openPipelineK}k`, delta: `${openDeals.length} active opps` },
+              { label: 'Pipeline Coverage', value: `${coverage}x`, delta: totalQuotaK > 0 ? `vs ${CUR.sym}${totalQuotaK}k quota` : 'Add quota targets' },
               { label: 'Account Executives', value: `${reps.length}`, delta: `${companies.length} active accounts` },
             ].map((kpi) => (
               <div key={kpi.label} className={`rounded-2xl border p-5 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
@@ -1302,7 +1310,7 @@
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h2 className="text-base font-semibold tracking-tight">Pipeline Distribution by Stage</h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">Live value across active funnel stages ($k)</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">Live value across active funnel stages ({CUR.code} k)</p>
                 </div>
                 <button
                   type="button"
@@ -1319,7 +1327,7 @@
                   <div key={item.stage}>
                     <div className="flex items-center justify-between text-xs mb-1">
                       <span className="font-semibold">{item.stage} <span className="text-zinc-400 font-normal">({item.count})</span></span>
-                      <span className="font-bold tabular-nums">${item.totalK}k</span>
+                      <span className="font-bold tabular-nums">{CUR.sym}{item.totalK}k</span>
                     </div>
                     <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-[#EEF0EF]'}`}>
                       <div
@@ -1385,7 +1393,7 @@
                           <div className="text-[11px] text-zinc-400 truncate">{d.title}</div>
                         </div>
                         <span className="text-xs font-bold text-[#2B875E] bg-[#EAF8F1] px-2.5 py-0.5 rounded-full tabular-nums">
-                          ${d.valueK}k
+                          {CUR.sym}{d.valueK}k
                         </span>
                       </div>
                     ))}
@@ -1712,7 +1720,7 @@
                   <div className="mt-4 pt-3 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between">
                     <div>
                       <div className="text-[10.5px] text-zinc-400">Annual Recurring Rev</div>
-                      <div className="text-xs font-bold tabular-nums">${co.arrK}k ARR</div>
+                      <div className="text-xs font-bold tabular-nums">{CUR.sym}{co.arrK}k ARR</div>
                     </div>
                     {owner && (
                       <Avatar name={owner.name} initials={owner.initials} sizeClass="w-7 h-7 text-[10px]" />
@@ -1751,7 +1759,7 @@
             <div className="text-xs text-zinc-400">
               Total pipeline value:{' '}
               <span className={`font-bold ${dark ? 'text-white' : 'text-[#141514]'}`}>
-                ${deals.reduce((sum, d) => sum + d.valueK, 0)}k
+                {CUR.sym}{deals.reduce((sum, d) => sum + d.valueK, 0)}k
               </span>{' '}
               across {deals.length} active deals
             </div>
@@ -1783,7 +1791,7 @@
                       <span className="text-xs font-bold">{stage}</span>
                       <span className="text-[11px] text-zinc-400">({stageDeals.length})</span>
                     </div>
-                    <span className="text-xs font-bold tabular-nums">${stageTotal}k</span>
+                    <span className="text-xs font-bold tabular-nums">{CUR.sym}{stageTotal}k</span>
                   </div>
 
                   <div className="space-y-2.5 flex-1 overflow-y-auto">
@@ -1799,7 +1807,7 @@
                           <div className="flex items-start justify-between gap-2">
                             <span className="text-xs font-bold leading-snug">{deal.company}</span>
                             <span className="text-xs font-bold tabular-nums text-[#2B875E] shrink-0">
-                              ${deal.valueK}k
+                              {CUR.sym}{deal.valueK}k
                             </span>
                           </div>
                           <div className="text-[11px] text-zinc-400 mt-0.5">{deal.title}</div>
@@ -1891,8 +1899,8 @@
         <div className="flex-1 flex flex-col gap-5 animate-fade-up">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
-              { label: 'Total Closed Bookings', value: `$${totalBookingsK}k`, sub: `${totalWonCount} closed-won deals` },
-              { label: 'Average Deal Size (ACV)', value: `$${avgAcvK}k`, sub: 'Computed from closed wins' },
+              { label: 'Total Closed Bookings', value: `${CUR.sym}${totalBookingsK}k`, sub: `${totalWonCount} closed-won deals` },
+              { label: 'Average Deal Size (ACV)', value: `${CUR.sym}${avgAcvK}k`, sub: 'Computed from closed wins' },
               { label: 'Blended Team Win Rate', value: `${blendedWinRate}%`, sub: `Across ${reps.length} Account Executives` },
             ].map((m) => (
               <div key={m.label} className={`rounded-2xl border p-5 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
@@ -1915,7 +1923,7 @@
                     <div key={r.region}>
                       <div className="flex items-center justify-between text-xs mb-1.5">
                         <span className="font-semibold">{r.region} Territory</span>
-                        <span className="text-zinc-400 tabular-nums">${r.bookingsK}k · <strong className={dark ? 'text-white' : 'text-[#141514]'}>{r.winRate}%</strong> win rate</span>
+                        <span className="text-zinc-400 tabular-nums">{CUR.sym}{r.bookingsK}k · <strong className={dark ? 'text-white' : 'text-[#141514]'}>{r.winRate}%</strong> win rate</span>
                       </div>
                       <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-[#EEF0EF]'}`}>
                         <div className="h-full rounded-full bg-[#8BE0B0]" style={{ width: `${Math.min(100, r.winRate * 2)}%` }} />
@@ -1942,7 +1950,7 @@
                           <div className="text-xs font-semibold">{st}</div>
                           <div className="text-[11px] text-zinc-400">{stDeals.length} opportunities</div>
                         </div>
-                        <span className="text-sm font-bold tabular-nums">${sumK}k</span>
+                        <span className="text-sm font-bold tabular-nums">{CUR.sym}{sumK}k</span>
                       </div>
                     );
                   })}
@@ -2073,14 +2081,14 @@
           id: 'rep-pipeline',
           title: 'Active Deals Pipeline Audit',
           category: 'Pipeline Hygiene',
-          rows: `${deals.length} Deals · $${deals.reduce((s, d) => s + d.valueK, 0)}k Total`,
+          rows: `${deals.length} Deals · ${CUR.sym}${deals.reduce((s, d) => s + d.valueK, 0)}k Total`,
           summary: 'Exports all active opportunities across Discovery, Qualification, Proposal, Negotiation, and Closed Won.',
         },
         {
           id: 'rep-accounts',
           title: 'Account Portfolio & ARR Ledger',
           category: 'Executive',
-          rows: `${companies.length} Companies · $${companies.reduce((s, c) => s + (c.arrK || 0), 0)}k ARR`,
+          rows: `${companies.length} Companies · ${CUR.sym}${companies.reduce((s, c) => s + (c.arrK || 0), 0)}k ARR`,
           summary: 'Summarizes active customer accounts, industry segments, health scores, and annual recurring revenue.',
         },
       ];
@@ -2586,7 +2594,7 @@
                   <div className="grid grid-cols-2 gap-3 my-5">
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Closed Won</div>
-                      <div className="text-lg font-bold tabular-nums mt-0.5">${rep.closedWonK}k</div>
+                      <div className="text-lg font-bold tabular-nums mt-0.5">{CUR.sym}{rep.closedWonK}k</div>
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Quota Attainment</div>
@@ -2594,7 +2602,7 @@
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Assigned Quota</div>
-                      <div className="text-base font-semibold tabular-nums mt-0.5">${rep.quotaK}k</div>
+                      <div className="text-base font-semibold tabular-nums mt-0.5">{CUR.sym}{rep.quotaK}k</div>
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Win Rate · Won</div>
@@ -2614,7 +2622,7 @@
                               <div className="text-xs font-semibold">{deal.company}</div>
                               <div className="text-[11px] text-zinc-400 mt-0.5">{deal.title} · {deal.stage}</div>
                             </div>
-                            <span className="text-xs font-bold tabular-nums text-[#2B875E] bg-[#EAF8F1] px-2.5 py-1 rounded-full">${deal.valueK}k</span>
+                            <span className="text-xs font-bold tabular-nums text-[#2B875E] bg-[#EAF8F1] px-2.5 py-1 rounded-full">{CUR.sym}{deal.valueK}k</span>
                           </div>
                         ))}
                       </div>
@@ -2675,7 +2683,7 @@
                   <div className="grid grid-cols-2 gap-3 my-5">
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Current ARR</div>
-                      <div className="text-lg font-bold mt-0.5">${company.arrK}k</div>
+                      <div className="text-lg font-bold mt-0.5">{CUR.sym}{company.arrK}k</div>
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Account Health</div>
@@ -2731,6 +2739,9 @@
       const [employees, setEmployees] = useState([]);
       const [empState, setEmpState] = useState('loading');
       const [invoices, setInvoices] = useState([]);
+      const [baseCurrency, setBaseCurrency] = useState('KES');
+      CUR.code = baseCurrency;
+      CUR.sym = currencySymbol(baseCurrency);
       const loadEmployees = () => {
         const sync = window.AcxTeamSync;
         if (!sync || typeof sync.employees !== 'function') {
@@ -2745,6 +2756,12 @@
             setEmpState('ok');
           })
           .catch(() => setEmpState('error'));
+        if (typeof sync.currency === 'function') {
+          sync
+            .currency()
+            .then((c) => setBaseCurrency(c.base))
+            .catch(() => {});
+        }
         if (typeof sync.invoices === 'function') {
           sync
             .invoices()
@@ -2952,7 +2969,7 @@
               id: `n-${Date.now()}`,
               category: 'Quotas',
               title: `${rep.name} planned ${period.label} targets`,
-              desc: `$${plan.revenueK}k revenue · ${plan.deals} deals · $${plan.pipelineK}k new pipeline`,
+              desc: `${CUR.sym}${plan.revenueK}k revenue · ${plan.deals} deals · ${CUR.sym}${plan.pipelineK}k new pipeline`,
               time: 'Just now',
               unread: true,
               repId,
@@ -3139,7 +3156,7 @@
                 id: `n-${Date.now()}`,
                 category: 'Quotas',
                 title: `Added ${newRep.name} (${newRep.region})`,
-                desc: `Assigned $${newRep.quotaK}k quarterly quota target.`,
+                desc: `Assigned ${CUR.sym}${newRep.quotaK}k quarterly quota target.`,
                 time: 'Just now',
                 unread: true,
                 repId: id,
@@ -3169,7 +3186,7 @@
               {
                 id: `n-${Date.now()}`,
                 category: 'Deals',
-                title: `Deal created: ${newDeal.company} ($${newDeal.valueK}k)`,
+                title: `Deal created: ${newDeal.company} (${CUR.sym}${newDeal.valueK}k)`,
                 desc: `${newDeal.title} added in ${newDeal.stage}.`,
                 time: 'Just now',
                 unread: true,
@@ -3179,7 +3196,7 @@
             ],
           }));
           setActiveNav('Deals Pipeline');
-          showToast(`Created deal "${newDeal.company}" ($${newDeal.valueK}k)`);
+          showToast(`Created deal "${newDeal.company}" (${CUR.sym}${newDeal.valueK}k)`);
         } else if (createModalType === 'Add Contact') {
           const newContact = {
             id: `c-${Date.now()}`,
@@ -3272,17 +3289,17 @@
       const handleExportCsv = (report) => {
         let csvContent = '';
         if (report.id === 'rep-quota') {
-          csvContent = 'Name,Role,Region,Quota ($k),Closed Won ($k),Attainment (%),Deals Won,Win Rate (%)\n';
+          csvContent = `Name,Role,Region,Quota (${CUR.code} k),Closed Won (${CUR.code} k),Attainment (%),Deals Won,Win Rate (%)\n`;
           csvContent += computedReps
             .map((r) => `"${r.name}","${r.role}","${r.region}",${r.quotaK},${r.closedWonK},${r.attainment},${r.wonCount},${r.winRate}`)
             .join('\n');
         } else if (report.id === 'rep-pipeline') {
-          csvContent = 'Company,Deal Title,Stage,Value ($k),Probability (%),Close Date\n';
+          csvContent = `Company,Deal Title,Stage,Value (${CUR.code} k),Probability (%),Close Date\n`;
           csvContent += appState.deals
             .map((d) => `"${d.company}","${d.title}","${d.stage}",${d.valueK},${d.prob},"${d.closeDate}"`)
             .join('\n');
         } else {
-          csvContent = 'Company,Industry,Tier,ARR ($k),Health (%)\n';
+          csvContent = `Company,Industry,Tier,ARR (${CUR.code} k),Health (%)\n`;
           csvContent += appState.companies
             .map((c) => `"${c.name}","${c.industry}","${c.tier}",${c.arrK},${c.health}`)
             .join('\n');
@@ -3329,7 +3346,7 @@
           .map((r) => ({
             kind: 'Rep',
             label: r.name,
-            sub: `${r.region} · $${r.closedWonK}k (${r.attainment}%)`,
+            sub: `${r.region} · ${CUR.sym}${r.closedWonK}k (${r.attainment}%)`,
             action: () => {
               openRepDrawer(r);
               setShowCommandPalette(false);
@@ -3342,7 +3359,7 @@
           .map((d) => ({
             kind: 'Deal',
             label: `${d.company} — ${d.title}`,
-            sub: `${d.stage} · $${d.valueK}k`,
+            sub: `${d.stage} · ${CUR.sym}${d.valueK}k`,
             action: () => {
               setActiveNav('Deals Pipeline');
               setShowCommandPalette(false);
@@ -3881,7 +3898,7 @@
                             style={{ fontFamily: activeHeadingFont.cssFamily }}
                             className="text-sm font-bold leading-snug tabular-nums"
                           >
-                            Acacia Team Performance · $0k (0%)
+                            Acacia Team Performance · {CUR.sym}0k (0%)
                           </div>
                           <div
                             style={{ fontFamily: activeBodyFont.cssFamily }}
@@ -4010,7 +4027,7 @@
               {activeNav === 'Team Performance' && (invoiceSales.matchedCount > 0 || invoiceSales.unmatched.length > 0) && (
                 <div className={`mb-4 p-3.5 rounded-2xl border text-xs shrink-0 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
                   <div className="font-semibold">
-                    Books invoices · {timeframe}: {invoiceSales.matchedCount} invoice{invoiceSales.matchedCount === 1 ? '' : 's'}, ${Math.round(invoiceSales.matchedK)}k credited to reps as closed won
+                    Books invoices · {timeframe}: {invoiceSales.matchedCount} invoice{invoiceSales.matchedCount === 1 ? '' : 's'}, {CUR.sym}{Math.round(invoiceSales.matchedK)}k credited to reps as closed won
                   </div>
                   {invoiceSales.unmatched.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -4047,7 +4064,7 @@
                           }}
                           className={`px-2.5 py-1 rounded-full border cursor-pointer ${dark ? 'border-zinc-700 text-zinc-200' : 'border-[#E5E7E4] text-zinc-700 hover:bg-zinc-50'}`}
                         >
-                          + {u.label} ({u.count} · ${Math.round(u.k)}k)
+                          + {u.label} ({u.count} · {CUR.sym}{Math.round(u.k)}k)
                         </button>
                       ))}
                     </div>
@@ -4496,7 +4513,7 @@
                           </select>
                         </div>
                         <div>
-                          <label className="block font-medium text-zinc-400 mb-1">Quarterly Quota ($k) *</label>
+                          <label className="block font-medium text-zinc-400 mb-1">Quarterly Quota ({CUR.code} k) *</label>
                           <input
                             type="number"
                             required
@@ -4512,7 +4529,7 @@
 
                       <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <label className="block font-medium text-zinc-400 mb-1">Closed Won ($k)</label>
+                          <label className="block font-medium text-zinc-400 mb-1">Closed Won ({CUR.code} k)</label>
                           <input
                             type="number"
                             min="0"
@@ -4580,7 +4597,7 @@
 
                       <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <label className="block font-medium text-zinc-400 mb-1">Value ($k) *</label>
+                          <label className="block font-medium text-zinc-400 mb-1">Value ({CUR.code} k) *</label>
                           <input
                             type="number"
                             required
@@ -4750,7 +4767,7 @@
                           </select>
                         </div>
                         <div>
-                          <label className="block font-medium text-zinc-400 mb-1">ARR ($k)</label>
+                          <label className="block font-medium text-zinc-400 mb-1">ARR ({CUR.code} k)</label>
                           <input
                             type="number"
                             min="0"
