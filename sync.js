@@ -245,7 +245,7 @@
   function mergeStates(remoteStr, localStr) {
     try {
       var rm = JSON.parse(remoteStr || "{}"), lc = JSON.parse(localStr || "{}"), out = {};
-      ["reps", "deals", "contacts", "companies", "tasks", "events", "sequences", "notifications"].forEach(function (k) {
+      ["reps", "deals", "contacts", "companies", "tasks", "events", "sequences", "notifications", "teams"].forEach(function (k) {
         var map = {}, order = [];
         (Array.isArray(rm[k]) ? rm[k] : []).concat(Array.isArray(lc[k]) ? lc[k] : []).forEach(function (it, i) {
           var id = it && it.id != null ? "i:" + it.id : "n:" + k + i;
@@ -256,6 +256,28 @@
       });
       return JSON.stringify(out);
     } catch (e) { return localStr; }
+  }
+
+  // Employees saved in Acacia Books (company_state key "employees"). Only name, role, department and email are read.
+  async function fetchEmployees() {
+    if (!user) return [];
+    var r = await fetch(BASE + "company_state?company_id=eq." + encodeURIComponent(user.companyId) +
+      "&key=eq.employees&select=value", { headers: headers() });
+    if (authFailed(r)) throw { auth: true };
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var rows = await r.json();
+    var v = rows && rows[0] ? rows[0].value : null;
+    for (var n = 0; typeof v === "string" && n < 4; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    if (!Array.isArray(v)) return [];
+    return v.filter(function (e) { return e && e.name; }).map(function (e) {
+      return {
+        key: String(e.id || e.email || e.name),
+        name: String(e.name),
+        position: String(e.position || ""),
+        department: String(e.department || ""),
+        email: String(e.email || "")
+      };
+    });
   }
 
   async function push() {
@@ -300,14 +322,15 @@
       dirty = true;
     } finally {
       pushing = false;
-      if (dirty) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 2500); }
+      if (dirty) { clearTimeout(pushTimer); pushTimer = setTimeout(function () { pushTimer = null; push(); }, 2500); }
     }
   }
 
   function schedulePush() {
     if (!user) return;
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(push, 800);
+    // clear the handle when it fires: a stale handle made polling think a save was still pending forever
+    pushTimer = setTimeout(function () { pushTimer = null; push(); }, 800);
   }
 
   // Watch the app's own saves (the app writes its workspace to localStorage on every change).
@@ -396,7 +419,8 @@
   W.AcxTeamSync = {
     user: function () { return user; },
     logout: logout,
-    syncNow: function () { return push(); }
+    syncNow: function () { return push(); },
+    employees: function () { return fetchEmployees(); }
   };
 
   function init() {

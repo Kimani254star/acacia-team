@@ -15,6 +15,7 @@
       events: [],
       sequences: [],
       notifications: [],
+      teams: [],
     };
 
     // -------------------------------------------------------------------------
@@ -150,6 +151,7 @@
           events: Array.isArray(parsed.events) ? parsed.events : [],
           sequences: Array.isArray(parsed.sequences) ? parsed.sequences : [],
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          teams: Array.isArray(parsed.teams) ? parsed.teams : [],
         };
       } catch (_err) {
         return INITIAL_APP_STATE;
@@ -2120,9 +2122,13 @@
     // -------------------------------------------------------------------------
     // MODULE 9: TASKS & ACTIVITIES
     // -------------------------------------------------------------------------
-    function TasksModule({ tasks, repsById, onToggleTask, onAddTask, onDeleteTask, dark }) {
+    function TasksModule({ tasks, repsById, reps = [], teams = [], defaultOwnerId = '', onToggleTask, onAddTask, onDeleteTask, dark }) {
       const [bucketFilter, setBucketFilter] = useState('All');
       const [newTaskTitle, setNewTaskTitle] = useState('');
+      const [newOwnerId, setNewOwnerId] = useState('');
+      const [newTeamId, setNewTeamId] = useState('');
+      const teamsById = {};
+      teams.forEach((t) => { teamsById[t.id] = t; });
 
       const completedCount = tasks.filter((t) => t.done).length;
       const filtered = tasks.filter((t) => bucketFilter === 'All' || t.bucket === bucketFilter);
@@ -2130,7 +2136,7 @@
       const handleCreate = (e) => {
         e.preventDefault();
         if (!newTaskTitle.trim()) return;
-        onAddTask(newTaskTitle.trim());
+        onAddTask(newTaskTitle.trim(), { ownerId: newOwnerId || defaultOwnerId, teamId: newTeamId });
         setNewTaskTitle('');
       };
 
@@ -2158,16 +2164,44 @@
             </span>
           </div>
 
-          <form onSubmit={handleCreate} className="flex gap-2 mb-5">
+          <form onSubmit={handleCreate} className="flex flex-wrap gap-2 mb-5">
             <input
               type="text"
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
               placeholder="Add a follow-up task, deal review, or coaching action..."
-              className={`flex-1 px-3.5 py-2 rounded-xl border text-xs outline-none ${
+              className={`flex-1 min-w-[160px] px-3.5 py-2 rounded-xl border text-xs outline-none ${
                 dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
               }`}
             />
+            <select
+              value={newOwnerId || defaultOwnerId}
+              onChange={(e) => setNewOwnerId(e.target.value)}
+              aria-label="Assignee"
+              className={`px-2.5 py-2 rounded-xl border text-xs outline-none ${
+                dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
+              }`}
+            >
+              <option value="">Unassigned</option>
+              {reps.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+            {teams.length > 0 && (
+              <select
+                value={newTeamId}
+                onChange={(e) => setNewTeamId(e.target.value)}
+                aria-label="Team"
+                className={`px-2.5 py-2 rounded-xl border text-xs outline-none ${
+                  dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
+                }`}
+              >
+                <option value="">No team</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            )}
             <button
               type="submit"
               className="px-4 py-2 rounded-xl bg-[#141514] text-white text-xs font-medium cursor-pointer shrink-0"
@@ -2211,6 +2245,11 @@
                       }`}>
                         {task.priority}
                       </span>
+                      {task.teamId && teamsById[task.teamId] && (
+                        <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${dark ? 'bg-zinc-800 text-zinc-300' : 'bg-[#EAF8F1] text-[#2B875E]'}`}>
+                          {teamsById[task.teamId].name}
+                        </span>
+                      )}
                       <span className="text-[11px] text-zinc-400 hidden sm:inline">{task.due}</span>
                       {owner && <Avatar name={owner.name} initials={owner.initials} sizeClass="w-6 h-6 text-[10px]" />}
                       <button
@@ -2225,6 +2264,180 @@
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // MODULE: TEAMS (members are picked from the employees saved in Acacia Books)
+    // -------------------------------------------------------------------------
+    function TeamsModule({ teams, employees, empState, onSaveTeam, onDeleteTeam, onReloadEmployees, dark }) {
+      const [editingId, setEditingId] = useState(null); // null = list view, 'new' or a team id
+      const [name, setName] = useState('');
+      const [picked, setPicked] = useState([]);
+      const [q, setQ] = useState('');
+      const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+      const inputCls = `w-full px-3 py-2 rounded-xl border text-xs outline-none ${
+        dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
+      }`;
+
+      const startNew = () => {
+        setName('');
+        setPicked([]);
+        setQ('');
+        setEditingId('new');
+      };
+      const startEdit = (team) => {
+        setName(team.name);
+        setPicked((team.members || []).map((m) => m.key));
+        setQ('');
+        setEditingId(team.id);
+      };
+      const toggle = (key) =>
+        setPicked((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+
+      const editingTeam = teams.find((t) => t.id === editingId) || null;
+      // Members already on the team who are no longer in Books keep showing from their saved copy.
+      const pool = (() => {
+        const byKey = {};
+        employees.forEach((e) => { byKey[e.key] = e; });
+        const extra = ((editingTeam && editingTeam.members) || []).filter((m) => !byKey[m.key]);
+        return [...employees, ...extra];
+      })();
+      const needle = q.trim().toLowerCase();
+      const visible = pool.filter(
+        (e) =>
+          !needle ||
+          (e.name || '').toLowerCase().includes(needle) ||
+          (e.position || '').toLowerCase().includes(needle) ||
+          (e.department || '').toLowerCase().includes(needle)
+      );
+
+      const handleSave = (e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        const byKey = {};
+        pool.forEach((emp) => { byKey[emp.key] = emp; });
+        const members = picked
+          .filter((k) => byKey[k])
+          .map((k) => ({
+            key: k,
+            name: byKey[k].name,
+            position: byKey[k].position || '',
+            department: byKey[k].department || '',
+            email: byKey[k].email || '',
+          }));
+        onSaveTeam({
+          id: editingTeam ? editingTeam.id : `team-${Date.now()}`,
+          name: name.trim(),
+          members,
+          createdAt: editingTeam ? editingTeam.createdAt : new Date().toISOString(),
+        });
+        setEditingId(null);
+      };
+
+      const card = `rounded-2xl border p-5 sm:p-7 animate-fade-up ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`;
+
+      if (editingId) {
+        return (
+          <div className={`flex-1 ${card}`}>
+            <form onSubmit={handleSave} className="space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold tracking-tight">{editingTeam ? 'Edit team' : 'New team'}</h2>
+                <button type="button" onClick={() => setEditingId(null)} className="text-zinc-400 hover:text-zinc-600 cursor-pointer">Cancel</button>
+              </div>
+              <div>
+                <label className="block font-medium text-zinc-400 mb-1">Team name *</label>
+                <input type="text" required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Sales team" className={inputCls} />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-medium text-zinc-400">Members (from Acacia Books employees)</label>
+                  <span className="text-zinc-400">{picked.length} selected</span>
+                </div>
+                <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search employees..." className={`${inputCls} mb-2`} />
+                {empState === 'loading' && <p className="text-zinc-400 py-3">Loading employees from Books…</p>}
+                {empState === 'none' && <p className="text-zinc-400 py-3">Sign in to load your Books employees.</p>}
+                {empState === 'error' && (
+                  <p className="text-red-500 py-3">
+                    Could not load employees from Books.{' '}
+                    <button type="button" onClick={onReloadEmployees} className="underline cursor-pointer">Try again</button>
+                  </p>
+                )}
+                {empState === 'ok' && pool.length === 0 && (
+                  <p className="text-zinc-400 py-3">
+                    No employees found. Add them in Acacia Books under Employees, then{' '}
+                    <button type="button" onClick={onReloadEmployees} className="underline cursor-pointer">reload</button>.
+                  </p>
+                )}
+                {pool.length > 0 && (
+                  <div className={`max-h-72 overflow-y-auto rounded-xl border divide-y ${dark ? 'border-zinc-800 divide-zinc-800' : 'border-[#ECEEED] divide-[#F1F2F1]'}`}>
+                    {visible.length === 0 && <div className="p-3 text-zinc-400">No employee matches “{q}”.</div>}
+                    {visible.map((emp) => (
+                      <label key={emp.key} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${dark ? 'hover:bg-zinc-900' : 'hover:bg-[#F7F8F6]'}`}>
+                        <input type="checkbox" checked={picked.includes(emp.key)} onChange={() => toggle(emp.key)} className="w-4 h-4 accent-[#141514]" />
+                        <span className="font-semibold">{emp.name}</span>
+                        <span className="text-zinc-400 truncate">{[emp.position, emp.department].filter(Boolean).join(' · ')}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setEditingId(null)} className="px-4 py-2 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-full bg-[#141514] text-white font-semibold cursor-pointer">Save team</button>
+              </div>
+            </form>
+          </div>
+        );
+      }
+
+      return (
+        <div className={`flex-1 ${card}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight">Teams</h2>
+              <p className="text-xs mt-0.5 text-zinc-400">Group your Acacia Books employees into teams, then assign tasks to a team.</p>
+            </div>
+            <button type="button" onClick={startNew} className="px-4 py-2 rounded-xl bg-[#141514] text-white text-xs font-medium cursor-pointer">+ New team</button>
+          </div>
+          {teams.length === 0 ? (
+            <div className="py-12 text-center">
+              <div className="text-xs font-semibold">No teams yet</div>
+              <p className="text-xs text-zinc-400 mt-1">Create a team and pick its members from your employees.</p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {teams.map((team) => (
+                <div key={team.id} className={`p-4 rounded-xl border ${dark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-[#FAFBF9] border-[#ECEEED]'}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate">{team.name}</div>
+                      <div className="text-[11px] text-zinc-400">{(team.members || []).length} member{(team.members || []).length === 1 ? '' : 's'}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 text-xs">
+                      <button type="button" onClick={() => startEdit(team)} className="px-3 py-1 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Edit</button>
+                      {confirmDeleteId === team.id ? (
+                        <button type="button" onClick={() => { onDeleteTeam(team.id); setConfirmDeleteId(null); }} className="px-3 py-1 rounded-full bg-red-600 text-white cursor-pointer">Confirm delete</button>
+                      ) : (
+                        <button type="button" onClick={() => setConfirmDeleteId(team.id)} className="px-3 py-1 rounded-full border border-red-200 text-red-600 cursor-pointer">Delete</button>
+                      )}
+                    </div>
+                  </div>
+                  {(team.members || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-3">
+                      {team.members.map((m) => (
+                        <span key={m.key} title={[m.position, m.department].filter(Boolean).join(' · ')} className={`text-[11px] px-2.5 py-1 rounded-full ${dark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-[#E5E7E4] text-zinc-700'}`}>
+                          {m.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -2499,6 +2712,30 @@
         return () => window.removeEventListener('acx-team-remote', onRemote);
       }, []);
 
+      // Employees come from Acacia Books (same company, same login)
+      const [employees, setEmployees] = useState([]);
+      const [empState, setEmpState] = useState('loading');
+      const loadEmployees = () => {
+        const sync = window.AcxTeamSync;
+        if (!sync || typeof sync.employees !== 'function') {
+          setEmpState('none');
+          return;
+        }
+        setEmpState('loading');
+        sync
+          .employees()
+          .then((list) => {
+            setEmployees(list);
+            setEmpState('ok');
+          })
+          .catch(() => setEmpState('error'));
+      };
+      useEffect(() => {
+        loadEmployees();
+        window.addEventListener('focus', loadEmployees);
+        return () => window.removeEventListener('focus', loadEmployees);
+      }, []);
+
       // Modals, Popovers & Drawers
       const [drawerState, setDrawerState] = useState(null);
       const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -2520,6 +2757,7 @@
       const [fWonCount, setFWonCount] = useState('');
       const [fWinRate, setFWinRate] = useState('');
       const [fOwnerId, setFOwnerId] = useState('');
+      const [fTeamId, setFTeamId] = useState('');
       const [fStageOrStatus, setFStageOrStatus] = useState('Discovery');
       const [fDateOrPhone, setFDateOrPhone] = useState('');
 
@@ -2542,7 +2780,12 @@
         setFClosedWon('');
         setFWonCount('');
         setFWinRate('');
-        setFOwnerId(appState.reps[0]?.id || '');
+        setFOwnerId(
+          type === 'Create Task'
+            ? myRepId || appState.reps[0]?.id || ''
+            : appState.reps[0]?.id || ''
+        );
+        setFTeamId('');
         setFStageOrStatus(type === 'New Sequence' ? 'Active' : 'Discovery');
         setFDateOrPhone('');
         setCreateModalType(type);
@@ -2926,6 +3169,7 @@
             priority: fRegionOrCategory || 'High',
             due: fDateOrPhone.trim() || 'Today',
             ownerId: fOwnerId || appState.reps[0]?.id || '',
+            teamId: fTeamId || '',
             done: false,
           };
           setAppState((prev) => ({
@@ -3013,7 +3257,7 @@
         const moduleItems = [
           'Overview', 'Notifications', 'Contacts', 'Companies', 'Deals Pipeline',
           'Sales Analytics', 'Email Performance', 'Team Performance', 'Reports',
-          'Tasks & Activities', 'Calendar'
+          'Tasks & Activities', 'Teams', 'Calendar'
         ]
           .filter((m) => !q || m.toLowerCase().includes(q))
           .map((m) => ({
@@ -3066,6 +3310,7 @@
         'Team Performance': { section: 'Intelligence', title: 'Team Performance', leaf: activeTab },
         'Reports': { section: 'Intelligence', title: 'Reports Hub', leaf: 'Live Reports' },
         'Tasks & Activities': { section: 'Execution', title: 'Tasks & Activities', leaf: 'Action Queue' },
+        'Teams': { section: 'Execution', title: 'Teams', leaf: 'Members from Books' },
         'Calendar': { section: 'Execution', title: 'Revenue Calendar', leaf: 'Agenda' },
       }[activeNav] || { section: 'Intelligence', title: activeNav, leaf: 'Overview' };
 
@@ -3098,6 +3343,7 @@
           label: 'EXECUTION',
           items: [
             { name: 'Tasks & Activities', icon: Icons.CheckSquare },
+            { name: 'Teams', icon: Icons.Users },
             { name: 'Calendar', icon: Icons.Calendar },
           ],
         },
@@ -3906,13 +4152,16 @@
                 <TasksModule
                   tasks={appState.tasks}
                   repsById={repsById}
+                  reps={appState.reps}
+                  teams={appState.teams}
+                  defaultOwnerId={myRepId || ''}
                   onToggleTask={(id) =>
                     setAppState((prev) => ({
                       ...prev,
                       tasks: prev.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
                     }))
                   }
-                  onAddTask={(title) => {
+                  onAddTask={(title, opts = {}) => {
                     setAppState((prev) => ({
                       ...prev,
                       tasks: [
@@ -3922,7 +4171,8 @@
                           bucket: 'Today',
                           priority: 'High',
                           due: 'Today',
-                          ownerId: prev.reps[0]?.id || '',
+                          ownerId: opts.ownerId || '',
+                          teamId: opts.teamId || '',
                           done: false,
                         },
                         ...prev.tasks,
@@ -3936,6 +4186,36 @@
                       tasks: prev.tasks.filter((t) => t.id !== id),
                     }))
                   }
+                  dark={dark}
+                />
+              )}
+
+              {activeNav === 'Teams' && (
+                <TeamsModule
+                  teams={appState.teams}
+                  employees={employees}
+                  empState={empState}
+                  onReloadEmployees={loadEmployees}
+                  onSaveTeam={(team) => {
+                    setAppState((prev) => {
+                      const exists = prev.teams.some((t) => t.id === team.id);
+                      return {
+                        ...prev,
+                        teams: exists
+                          ? prev.teams.map((t) => (t.id === team.id ? team : t))
+                          : [team, ...prev.teams],
+                      };
+                    });
+                    showToast(`Saved team "${team.name}"`);
+                  }}
+                  onDeleteTeam={(id) => {
+                    setAppState((prev) => ({
+                      ...prev,
+                      teams: prev.teams.filter((t) => t.id !== id),
+                      tasks: prev.tasks.map((t) => (t.teamId === id ? { ...t, teamId: '' } : t)),
+                    }));
+                    showToast('Team deleted');
+                  }}
                   dark={dark}
                 />
               )}
@@ -4424,6 +4704,21 @@
                           </select>
                         </div>
                       </div>
+                                          {appState.teams.length > 0 && (
+                        <div>
+                          <label className="block font-medium text-zinc-400 mb-1">Team</label>
+                          <select
+                            value={fTeamId}
+                            onChange={(e) => setFTeamId(e.target.value)}
+                            className={`w-full px-3 py-2 rounded-xl border outline-none ${dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'}`}
+                          >
+                            <option value="">No team</option>
+                            {appState.teams.map((t) => (
+                              <option key={t.id} value={t.id}>{t.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </>
                   )}
 
