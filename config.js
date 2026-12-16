@@ -8,8 +8,8 @@ tailwind.config = {
       theme: {
         extend: {
           fontFamily: {
-            sans: ['var(--acacia-font-sans)', 'Plus Jakarta Sans', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-            display: ['var(--acacia-font-heading)', 'var(--acacia-font-sans)', 'Plus Jakarta Sans', 'Inter', 'sans-serif'],
+            sans: ['var(--acacia-font-sans)', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            display: ['var(--acacia-font-heading)', 'var(--acacia-font-sans)', 'Inter', 'sans-serif'],
           },
           colors: {
             canvas: '#F4F5F2',

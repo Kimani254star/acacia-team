@@ -164,125 +164,439 @@ function saveAppState(state) {
 const FONT_CATEGORIES = ["All", "Sans", "Display", "Serif", "Mono"];
 const FONT_OPTIONS = [
   {
-    id: "plus-jakarta-sans",
-    name: "Plus Jakarta Sans",
+    id: "aptos",
+    name: "Aptos",
     category: "Sans",
-    tag: "Default Modern Sans",
-    cssFamily: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
+    tag: "System font",
+    cssFamily: "Aptos, 'Segoe UI', sans-serif"
+  },
+  {
+    id: "arial",
+    name: "Arial",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Arial, Helvetica, sans-serif"
+  },
+  {
+    id: "arial-black",
+    name: "Arial Black",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Arial Black', Gadget, sans-serif"
+  },
+  {
+    id: "bahnschrift",
+    name: "Bahnschrift",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Bahnschrift, 'Segoe UI', sans-serif"
+  },
+  {
+    id: "baskerville",
+    name: "Baskerville",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "Baskerville, 'Baskerville Old Face', serif"
+  },
+  {
+    id: "book-antiqua",
+    name: "Book Antiqua",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "'Book Antiqua', Palatino, serif"
+  },
+  {
+    id: "calibri",
+    name: "Calibri",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Calibri, Candara, sans-serif"
+  },
+  {
+    id: "cambria",
+    name: "Cambria",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "Cambria, Georgia, 'Times New Roman', serif"
+  },
+  {
+    id: "century-gothic",
+    name: "Century Gothic",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Century Gothic', sans-serif"
+  },
+  {
+    id: "dubai",
+    name: "Dubai",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Dubai, 'Segoe UI', sans-serif"
+  },
+  {
+    id: "ebrima",
+    name: "Ebrima",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Ebrima, 'Segoe UI', sans-serif"
+  },
+  {
+    id: "elephant",
+    name: "Elephant",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Elephant, serif"
+  },
+  {
+    id: "engravers-mt",
+    name: "Engravers MT",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Engravers MT', serif"
+  },
+  {
+    id: "forte",
+    name: "Forte",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Forte, cursive"
+  },
+  {
+    id: "franklin-gothic",
+    name: "Franklin Gothic",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Franklin Gothic Medium', 'Franklin Gothic', sans-serif"
+  },
+  {
+    id: "freestyle-script",
+    name: "Freestyle Script",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Freestyle Script', cursive"
+  },
+  {
+    id: "garamond",
+    name: "Garamond",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "Garamond, serif"
+  },
+  {
+    id: "georgia",
+    name: "Georgia",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "Georgia, serif"
+  },
+  {
+    id: "gill-sans-mt",
+    name: "Gill Sans MT",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Gill Sans MT', 'Gill Sans', sans-serif"
+  },
+  {
+    id: "haettenschweiler",
+    name: "Haettenschweiler",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Haettenschweiler, Impact, sans-serif"
+  },
+  {
+    id: "helvetica",
+    name: "Helvetica",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Helvetica, Arial, sans-serif"
+  },
+  {
+    id: "high-tower-text",
+    name: "High Tower Text",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "'High Tower Text', Georgia, serif"
+  },
+  {
+    id: "impact",
+    name: "Impact",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Impact, 'Arial Black', sans-serif"
+  },
+  {
+    id: "ink-free",
+    name: "Ink Free",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Ink Free', cursive"
   },
   {
     id: "inter",
     name: "Inter",
     category: "Sans",
-    tag: "Crisp UI Sans",
+    tag: "Web font",
     cssFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
   },
   {
-    id: "dm-sans",
-    name: "DM Sans",
-    category: "Sans",
-    tag: "Geometric Friendly Sans",
-    cssFamily: "'DM Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
+    id: "javanese-text",
+    name: "Javanese Text",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "'Javanese Text', serif"
   },
   {
-    id: "manrope",
-    name: "Manrope",
-    category: "Sans",
-    tag: "Modern Geometric UI",
-    cssFamily: "'Manrope', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
-  },
-  {
-    id: "outfit",
-    name: "Outfit",
-    category: "Sans",
-    tag: "Clean Rounded Grotesque",
-    cssFamily: "'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
-  },
-  {
-    id: "sora",
-    name: "Sora",
-    category: "Sans",
-    tag: "Tech & SaaS Sans",
-    cssFamily: "'Sora', 'Plus Jakarta Sans', sans-serif"
-  },
-  {
-    id: "figtree",
-    name: "Figtree",
-    category: "Sans",
-    tag: "Friendly Humanist UI",
-    cssFamily: "'Figtree', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
-  },
-  {
-    id: "ibm-plex-sans",
-    name: "IBM Plex Sans",
-    category: "Sans",
-    tag: "Analytical Enterprise Sans",
-    cssFamily: "'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
-  },
-  {
-    id: "space-grotesk",
-    name: "Space Grotesk",
+    id: "jokerman",
+    name: "Jokerman",
     category: "Display",
-    tag: "Distinctive Technical Display",
-    cssFamily: "'Space Grotesk', 'Plus Jakarta Sans', sans-serif"
+    tag: "System font",
+    cssFamily: "Jokerman, fantasy"
   },
   {
-    id: "syne",
-    name: "Syne",
+    id: "juice-itc",
+    name: "Juice ITC",
     category: "Display",
-    tag: "Expressive Wide Display",
-    cssFamily: "'Syne', 'Space Grotesk', sans-serif"
+    tag: "System font",
+    cssFamily: "'Juice ITC', fantasy"
   },
   {
-    id: "bricolage-grotesque",
-    name: "Bricolage Grotesque",
+    id: "kristen-itc",
+    name: "Kristen ITC",
     category: "Display",
-    tag: "Cabinet Grotesk Alt \xB7 Display",
-    cssFamily: "'Bricolage Grotesque', 'Space Grotesk', 'Plus Jakarta Sans', sans-serif"
+    tag: "System font",
+    cssFamily: "'Kristen ITC', cursive"
   },
   {
-    id: "fraunces",
-    name: "Fraunces",
+    id: "kunstler-script",
+    name: "Kunstler Script",
     category: "Display",
-    tag: "Soft Display Serif",
-    cssFamily: "'Fraunces', 'Newsreader', Georgia, serif"
+    tag: "System font",
+    cssFamily: "'Kunstler Script', cursive"
+  },
+  {
+    id: "lato",
+    name: "Lato",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Lato', 'Inter', sans-serif"
+  },
+  {
+    id: "lucida-console",
+    name: "Lucida Console",
+    category: "Mono",
+    tag: "System font",
+    cssFamily: "'Lucida Console', Monaco, monospace"
+  },
+  {
+    id: "lucida-sans",
+    name: "Lucida Sans",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Lucida Sans', 'Lucida Sans Unicode', sans-serif"
+  },
+  {
+    id: "merriweather",
+    name: "Merriweather",
+    category: "Serif",
+    tag: "Web font",
+    cssFamily: "'Merriweather', Georgia, serif"
+  },
+  {
+    id: "microsoft-sans-serif",
+    name: "Microsoft Sans Serif",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Microsoft Sans Serif', Tahoma, sans-serif"
+  },
+  {
+    id: "montserrat",
+    name: "Montserrat",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Montserrat', 'Inter', sans-serif"
+  },
+  {
+    id: "noto-sans",
+    name: "Noto Sans",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Noto Sans', 'Inter', sans-serif"
+  },
+  {
+    id: "noto-serif",
+    name: "Noto Serif",
+    category: "Serif",
+    tag: "Web font",
+    cssFamily: "'Noto Serif', Georgia, serif"
+  },
+  {
+    id: "nunito",
+    name: "Nunito",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Nunito', 'Inter', sans-serif"
+  },
+  {
+    id: "ocr-a-extended",
+    name: "OCR A Extended",
+    category: "Mono",
+    tag: "System font",
+    cssFamily: "'OCR A Extended', 'OCR A Std', monospace"
+  },
+  {
+    id: "old-english-text-mt",
+    name: "Old English Text MT",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Old English Text MT', fantasy"
+  },
+  {
+    id: "open-sans",
+    name: "Open Sans",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Open Sans', 'Inter', sans-serif"
+  },
+  {
+    id: "palatino-linotype",
+    name: "Palatino Linotype",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "'Palatino Linotype', Palatino, serif"
   },
   {
     id: "playfair-display",
     name: "Playfair Display",
-    category: "Display",
-    tag: "High-Contrast Editorial Display",
+    category: "Serif",
+    tag: "Web font",
     cssFamily: "'Playfair Display', Georgia, serif"
   },
   {
-    id: "newsreader",
-    name: "Newsreader",
+    id: "poppins",
+    name: "Poppins",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Poppins', 'Inter', sans-serif"
+  },
+  {
+    id: "quicksand",
+    name: "Quicksand",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Quicksand', 'Inter', sans-serif"
+  },
+  {
+    id: "roboto",
+    name: "Roboto",
+    category: "Sans",
+    tag: "Web font",
+    cssFamily: "'Roboto', 'Inter', sans-serif"
+  },
+  {
+    id: "roboto-mono",
+    name: "Roboto Mono",
+    category: "Mono",
+    tag: "Web font",
+    cssFamily: "'Roboto Mono', monospace"
+  },
+  {
+    id: "rockwell",
+    name: "Rockwell",
     category: "Serif",
-    tag: "Editorial Reading Serif",
-    cssFamily: "'Newsreader', Georgia, Cambria, 'Times New Roman', serif"
+    tag: "System font",
+    cssFamily: "Rockwell, 'Courier Bold', serif"
   },
   {
-    id: "jetbrains-mono",
-    name: "JetBrains Mono",
-    category: "Mono",
-    tag: "Developer & Metric Mono",
-    cssFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace"
+    id: "segoe-ui",
+    name: "Segoe UI",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Segoe UI', Roboto, sans-serif"
   },
   {
-    id: "ibm-plex-mono",
-    name: "IBM Plex Mono",
-    category: "Mono",
-    tag: "Tabular Ledger Monospace",
-    cssFamily: "'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace"
+    id: "sitka",
+    name: "Sitka",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "Sitka, 'Sitka Text', Georgia, serif"
   },
   {
-    id: "fira-code",
-    name: "Fira Code",
-    category: "Mono",
-    tag: "Crisp Ligature Monospace",
-    cssFamily: "'Fira Code', ui-monospace, SFMono-Regular, monospace"
+    id: "stencil",
+    name: "Stencil",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Stencil, fantasy"
+  },
+  {
+    id: "tahoma",
+    name: "Tahoma",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Tahoma, Geneva, sans-serif"
+  },
+  {
+    id: "times-new-roman",
+    name: "Times New Roman",
+    category: "Serif",
+    tag: "System font",
+    cssFamily: "'Times New Roman', Times, serif"
+  },
+  {
+    id: "trebuchet-ms",
+    name: "Trebuchet MS",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Trebuchet MS', sans-serif"
+  },
+  {
+    id: "verdana",
+    name: "Verdana",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "Verdana, Geneva, sans-serif"
+  },
+  {
+    id: "viner-hand-itc",
+    name: "Viner Hand ITC",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Viner Hand ITC', cursive"
+  },
+  {
+    id: "vivaldi",
+    name: "Vivaldi",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Vivaldi, cursive"
+  },
+  {
+    id: "wide-latin",
+    name: "Wide Latin",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "'Wide Latin', fantasy"
+  },
+  {
+    id: "wingdings",
+    name: "Wingdings",
+    category: "Display",
+    tag: "System font",
+    cssFamily: "Wingdings, fantasy"
+  },
+  {
+    id: "yu-gothic",
+    name: "Yu Gothic",
+    category: "Sans",
+    tag: "System font",
+    cssFamily: "'Yu Gothic', 'Meiryo', sans-serif"
   }
 ];
+const fontLetterGroups = (list) => {
+  const m = {};
+  list.forEach((f) => { const L = f.name[0].toUpperCase(); (m[L] = m[L] || []).push(f); });
+  return Object.keys(m).sort().map((L) => ({ letter: L, fonts: m[L].sort((a, b) => a.name.localeCompare(b.name)) }));
+};
+const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.createElement("optgroup", { key: g.letter, label: g.letter }, g.fonts.map((f) => React.createElement("option", { key: f.id, value: f.id, style: { fontFamily: f.cssFamily } }, f.name))));
 const FONT_SCALES = [
   { id: "compact", label: "Compact", scale: 0.9375, badge: "94%" },
   { id: "default", label: "Default", scale: 1, badge: "100%" },
@@ -290,7 +604,7 @@ const FONT_SCALES = [
 ];
 function loadSavedFontSettings() {
   const fallback = {
-    bodyFontId: "plus-jakarta-sans",
+    bodyFontId: "inter",
     headingFontId: "match-body",
     scaleId: "default"
   };
@@ -1574,11 +1888,7 @@ function App() {
     });
   }, [fontCategoryFilter, fontSearchQuery]);
   const groupedFontOptions = useMemo(() => {
-    const order = ["Sans", "Display", "Serif", "Mono"];
-    return order.map((cat) => ({
-      category: cat,
-      fonts: filteredFontOptions.filter((f) => f.category === cat)
-    })).filter((group) => group.fonts.length > 0);
+    return fontLetterGroups(filteredFontOptions).map((g) => ({ category: g.letter, fonts: g.fonts }));
   }, [filteredFontOptions]);
   useEffect(() => {
     try {
@@ -1595,13 +1905,13 @@ function App() {
   };
   const resetFontSettings = () => {
     setFontSettings({
-      bodyFontId: "plus-jakarta-sans",
+      bodyFontId: "inter",
       headingFontId: "match-body",
       scaleId: "default"
     });
     setFontCategoryFilter("All");
     setFontSearchQuery("");
-    showToast("Font settings reset to Plus Jakarta Sans");
+    showToast("Font settings reset to Inter");
   };
   const handleResetWorkspace = () => {
     setAppState(INITIAL_APP_STATE);
@@ -2318,7 +2628,7 @@ function App() {
           className: `w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
         },
         /* @__PURE__ */ React.createElement("option", { value: "match-body" }, "Match Body Font"),
-        FONT_OPTIONS.map((f) => /* @__PURE__ */ React.createElement("option", { key: f.id, value: f.id }, f.name))
+        fontOptionGroups(FONT_OPTIONS)
       )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-1" }, "Font Scale"), /* @__PURE__ */ React.createElement("div", { className: `grid grid-cols-3 p-0.5 rounded-lg border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F4F5F2] border-[#E5E7E5]"}` }, FONT_SCALES.map((sc) => {
         const activeSc = fontSettings.scaleId === sc.id;
         return /* @__PURE__ */ React.createElement(
@@ -3165,7 +3475,7 @@ function App() {
         onChange: (e) => updateFontSetting({ bodyFontId: e.target.value }),
         className: `w-full px-2 py-1.5 rounded-lg border text-xs outline-none ${dark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-white border-[#E5E7E5]"}`
       },
-      (fontCategoryFilter === "All" ? FONT_OPTIONS : FONT_OPTIONS.filter((f) => f.category === fontCategoryFilter)).map((f) => /* @__PURE__ */ React.createElement("option", { key: f.id, value: f.id }, f.name, " (", f.category, ")"))
+      fontOptionGroups(fontCategoryFilter === "All" ? FONT_OPTIONS : FONT_OPTIONS.filter((f) => f.category === fontCategoryFilter))
     )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block text-[11px] text-zinc-400 mb-1" }, "Heading Font"), /* @__PURE__ */ React.createElement(
       "select",
       {
@@ -3174,7 +3484,7 @@ function App() {
         className: `w-full px-2 py-1.5 rounded-lg border text-xs outline-none ${dark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-white border-[#E5E7E5]"}`
       },
       /* @__PURE__ */ React.createElement("option", { value: "match-body" }, "Match Body"),
-      FONT_OPTIONS.map((f) => /* @__PURE__ */ React.createElement("option", { key: f.id, value: f.id }, f.name, " (", f.category, ")"))
+      fontOptionGroups(FONT_OPTIONS)
     )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block text-[11px] text-zinc-400 mb-1" }, "Scale"), /* @__PURE__ */ React.createElement(
       "select",
       {

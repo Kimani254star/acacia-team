@@ -1,6 +1,6 @@
     :root {
-      --acacia-font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      --acacia-font-heading: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --acacia-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --acacia-font-heading: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       --acacia-scale: 1;
     }
     * { box-sizing: border-box; }
