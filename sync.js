@@ -109,25 +109,30 @@
     m.className = "fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50";
     m.setAttribute("style", "z-index:50");
     m.innerHTML =
-      '<div class="bg-white rounded-lg shadow-lg max-w-sm w-full p-6 relative" style="max-width:24rem;width:100%;background:#fff;border-radius:.5rem;padding:1.5rem;position:relative;color:#111827">' +
-      '<button type="button" id="loginClose" class="absolute top-2 right-2 text-gray-500 hover:text-gray-700" style="position:absolute;top:.5rem;right:.5rem;color:#6b7280;cursor:pointer;background:none;border:0">✕</button>' +
-      '<h2 id="loginTitle" class="text-sm font-bold text-blue-900 mb-4 text-center" style="font-size:.875rem;font-weight:700;color:#1e3a8a;margin-bottom:1rem;text-align:center">Login</h2>' +
+      '<style>#loginModal{padding:16px;overflow:auto}#loginModal *{box-sizing:border-box}.al-card{position:relative;display:flex;width:100%;max-width:820px;min-height:420px;margin:auto;background:#fff;color:#111827;border-radius:16px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:Cambria,\'Noto Serif\',Georgia,serif;text-align:left}.al-side{position:relative;overflow:hidden;flex:0 0 47%;background:#2563eb;color:#fff;padding:44px 32px}.al-side>*{position:relative;z-index:1}.al-side:before,.al-side:after{content:"";position:absolute;border-radius:50%;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.5),rgba(255,255,255,.1) 45%,rgba(30,64,175,.35))}.al-side:before{width:230px;height:230px;left:-90px;bottom:-110px}.al-side:after{width:170px;height:170px;right:-30px;bottom:30px}.al-brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}.al-brand img{width:28px;height:28px;border-radius:6px;background:#fff}.al-side h3{font:700 30px/1.2 Cambria,\'Noto Serif\',Georgia,serif;margin:64px 0 12px}.al-side strong{display:block;font-size:14px;margin-bottom:10px}.al-side p{font-size:12px;line-height:1.8;max-width:260px;margin:0;opacity:.9}.al-main{flex:1;min-width:0;padding:52px 36px 32px}.al-main h2{font:700 14px/1.4 Cambria,\'Noto Serif\',Georgia,serif;margin:0 0 16px;color:#111827}.al-main input{display:block;width:100%;height:38px;margin:0 0 12px;padding:0 9px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;color:#111827;font:14px Cambria,\'Noto Serif\',Georgia,serif}.al-main input:focus{outline:2px solid #2563eb;outline-offset:-1px}.al-btn{display:block;width:100%;height:36px;margin:0 0 12px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:14px Cambria,\'Noto Serif\',Georgia,serif;cursor:pointer}.al-btn:hover{background:#1d4ed8}.al-btn:disabled{opacity:.7;cursor:default}.al-main a{color:#1e40af;font-size:14px;text-decoration:none}.al-main a:hover{text-decoration:underline}.al-links{display:flex;flex-direction:row-reverse;justify-content:space-between;margin:0}#loginErr{color:#dc2626;font-size:13px;margin:0 0 8px}#loginErr:empty{display:none}#resetForm p{font-size:14px;margin:0 0 12px}#loginClose{position:absolute;top:10px;right:12px;border:0;background:none;color:#9ca3af;font-size:26px;line-height:1;cursor:pointer}@media (max-width:640px){.al-card{flex-direction:column;max-width:400px;min-height:0}.al-side{flex:none;padding:20px 24px}.al-side h3{margin:16px 0 4px;font-size:24px}.al-side strong{margin:0}.al-side p{display:none}.al-side:before,.al-side:after{display:none}.al-main{padding:24px}#loginClose{color:#fff}}</style>' +
+      '<div class="al-card" role="dialog" aria-modal="true" aria-labelledby="loginTitle">' +
+      '<div class="al-side">' +
+      '<div class="al-brand"><img src="apple-touch-icon.png" alt=""><span>Acacia Team</span></div>' +
+      '<h3>Welcome back</h3>' +
+      '<strong>Your whole team, in one place</strong>' +
+      '<p>Team performance and revenue stay where you left them. Sign in and carry on.</p>' +
+      '</div>' +
+      '<div class="al-main">' +
+      '<h2 id="loginTitle">Login</h2>' +
       '<div id="loginForm">' +
-        '<input autocomplete="email" class="w-full border p-2 mb-3 rounded" id="loginEmail" placeholder="Email" type="email" style="width:100%;border:1px solid #d1d5db;padding:.5rem;margin-bottom:.75rem;border-radius:.25rem;color:#111827;background:#fff">' +
-        '<input autocomplete="organization" class="w-full border p-2 mb-3 rounded" id="loginCompanyId" placeholder="Company Name" style="width:100%;border:1px solid #d1d5db;padding:.5rem;margin-bottom:.75rem;border-radius:.25rem;color:#111827;background:#fff">' +
-        '<input autocomplete="current-password" class="w-full border p-2 mb-3 rounded" id="loginPass" placeholder="Password" type="password" style="width:100%;border:1px solid #d1d5db;padding:.5rem;margin-bottom:.75rem;border-radius:.25rem;color:#111827;background:#fff">' +
-        '<p id="loginErr" class="text-sm" style="min-height:1rem;font-size:.875rem;color:#dc2626;margin:0 0 .5rem"></p>' +
-        '<button type="button" id="loginGo" class="w-full bg-blue-900 text-white py-2 rounded mb-2" style="width:100%;background:#1e3a8a;color:#fff;padding:.5rem;border-radius:.25rem;margin-bottom:.5rem;cursor:pointer;border:0">Login</button>' +
-        '<p class="text-sm flex justify-between" style="display:flex;justify-content:space-between;font-size:.875rem">' +
-          '<a class="text-blue-600 hover:underline" href="#" id="loginCreateLink" style="display:none;color:#2563eb">Create account</a>' +
-          '<a class="text-blue-600 hover:underline" href="#" id="loginForgot" style="color:#2563eb">Forgot Password?</a>' +
-        '</p>' +
+      '<input autocomplete="email" id="loginEmail" placeholder="Email" aria-label="Email" type="email">' +
+      '<input autocomplete="organization" id="loginCompanyId" placeholder="Company Name" aria-label="Company Name">' +
+      '<input autocomplete="current-password" id="loginPass" placeholder="Password" aria-label="Password" type="password">' +
+      '<p id="loginErr" role="alert"></p>' +
+      '<button type="button" id="loginGo" class="al-btn">Login</button>' +
+      '<p class="al-links"><a href="#" id="loginCreateLink" style="display:none">Create account</a><a href="#" id="loginForgot" style="margin-right:auto">Forgot Password?</a></p>' +
       '</div>' +
-      '<div id="resetForm" class="hidden mt-4" style="display:none;margin-top:1rem">' +
-        '<p class="mb-2 text-sm text-gray-700" style="font-size:.875rem;color:#374151;margin-bottom:.5rem">Your Acacia Team login is your Acacia Books login. Reset your password in Acacia Books, then come back here and sign in with the new password.</p>' +
-        '<button type="button" id="resetOpenBooks" class="w-full bg-yellow-600 text-white py-2 rounded mb-2" style="width:100%;background:#ca8a04;color:#fff;padding:.5rem;border-radius:.25rem;margin-bottom:.5rem;cursor:pointer;border:0">Open Acacia Books</button>' +
-        '<p class="text-sm text-right" style="font-size:.875rem;text-align:right"><a class="text-blue-600 hover:underline" href="#" id="resetBack" style="color:#2563eb">Back to Login</a></p>' +
-      '</div>' +
+      '<div id="resetForm" style="display:none">' +
+      '<p>Your Acacia Team login is your Acacia Books login. Reset your password in Acacia Books, then come back here and sign in with the new password.</p>' +
+      '<button type="button" id="resetOpenBooks" class="al-btn">Open Acacia Books</button>' +
+      '<p><a href="#" id="resetBack">Back to Login</a></p>' +
+      '</div></div>' +
+      '<button type="button" id="loginClose" aria-label="Close">×</button>' +
       '</div>';
     document.body.appendChild(m);
     var $ = function (id) { return document.getElementById(id); };
