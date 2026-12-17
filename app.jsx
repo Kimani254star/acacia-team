@@ -2601,149 +2601,565 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
 
     // -------------------------------------------------------------------------
     // MODULE 9: TASKS & ACTIVITIES
+    // Real due dates, overdue tracking, activity types, priorities, notes, links to deals/companies,
+    // filters + search, editing, and follow-up suggestions for overdue Books invoices.
     // -------------------------------------------------------------------------
-    function TasksModule({ tasks, repsById, reps = [], teams = [], defaultOwnerId = '', onToggleTask, onAddTask, onDeleteTask, dark }) {
-      const [bucketFilter, setBucketFilter] = useState('All');
-      const [newTaskTitle, setNewTaskTitle] = useState('');
-      const [newOwnerId, setNewOwnerId] = useState('');
-      const [newTeamId, setNewTeamId] = useState('');
-      const teamsById = {};
-      teams.forEach((t) => { teamsById[t.id] = t; });
+    const TASK_TYPES = ['Task', 'Call', 'Meeting', 'Email', 'Follow-up', 'Demo'];
+    const TASK_PRIORITIES = ['Low', 'Normal', 'High', 'Urgent'];
+    const PRIORITY_RANK = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
+    const BUCKET_ORDER = ['Overdue', 'Today', 'Upcoming', 'No date', 'Done'];
 
-      const completedCount = tasks.filter((t) => t.done).length;
-      const filtered = tasks.filter((t) => bucketFilter === 'All' || t.bucket === bucketFilter);
+    function todayISO() {
+      return toISODate(new Date());
+    }
+    function addDaysISO(n) {
+      const d = new Date();
+      d.setDate(d.getDate() + n);
+      return toISODate(d);
+    }
+    function daysBetween(aISO, bISO) {
+      const a = fromISODate(aISO);
+      const b = fromISODate(bISO);
+      if (!a || !b) return 0;
+      return Math.round((a - b) / 86400000);
+    }
+    // Older tasks only stored text like "Today"; give them a real date from the time they were created.
+    function taskDueISO(t) {
+      if (t.dueDate) return t.dueDate;
+      const m = /^t-(\d{12,})$/.exec(String(t.id));
+      if (m && /^today$/i.test(String(t.due || 'Today'))) return toISODate(new Date(Number(m[1])));
+      return '';
+    }
+    function taskBucket(t) {
+      if (t.done) return 'Done';
+      const due = taskDueISO(t);
+      if (due) {
+        const diff = daysBetween(due, todayISO());
+        return diff < 0 ? 'Overdue' : diff === 0 ? 'Today' : 'Upcoming';
+      }
+      return ['Overdue', 'Today', 'Upcoming'].includes(t.bucket) ? t.bucket : 'No date';
+    }
+    function dueLabel(t) {
+      const due = taskDueISO(t);
+      if (!due) return t.due && !/^today$/i.test(t.due) ? t.due : 'No due date';
+      const diff = daysBetween(due, todayISO());
+      if (diff === 0) return 'Today';
+      if (diff === 1) return 'Tomorrow';
+      if (diff === -1) return 'Yesterday';
+      const nice = fromISODate(due).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      return diff < 0 && !t.done ? `${nice} · ${-diff}d overdue` : nice;
+    }
+    function invBalanceText(inv) {
+      return inv.currency === inv.baseCurrency
+        ? fmtInvMoney(inv.balance, inv.currency, true)
+        : `${fmtInvMoney(inv.balanceOriginal, inv.currency, false)} (≈ ${fmtInvMoney(inv.balance, inv.currency, true)})`;
+    }
+    function newTaskId() {
+      return `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function TasksModule({
+      tasks,
+      repsById,
+      reps = [],
+      teams = [],
+      deals = [],
+      companies = [],
+      followUps = [],
+      defaultOwnerId = '',
+      presetTeam = '',
+      onToggleTask,
+      onAddTask,
+      onUpdateTask,
+      onDeleteTask,
+      dark,
+    }) {
+      const [statusFilter, setStatusFilter] = useState('Open');
+      const [q, setQ] = useState('');
+      const [typeFilter, setTypeFilter] = useState('All');
+      const [assigneeFilter, setAssigneeFilter] = useState('All');
+      const [teamFilter, setTeamFilter] = useState(presetTeam || 'All');
+      const [sortBy, setSortBy] = useState('due');
+      const [showMore, setShowMore] = useState(false);
+      const [showFollow, setShowFollow] = useState(true);
+      const blank = () => ({
+        title: '',
+        type: 'Task',
+        priority: 'Normal',
+        dueDate: todayISO(),
+        ownerId: defaultOwnerId || '',
+        teamId: '',
+        link: '',
+        notes: '',
+      });
+      const [draft, setDraft] = useState(blank);
+      const [edit, setEdit] = useState(null);
+
+      useEffect(() => {
+        setTeamFilter(presetTeam || 'All');
+        if (presetTeam) setStatusFilter('Open');
+      }, [presetTeam]);
+
+      const teamsById = {};
+      teams.forEach((t) => {
+        teamsById[t.id] = t;
+      });
+
+      const inputCls = `px-3 py-2 rounded-xl border text-xs outline-none ${
+        dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
+      }`;
+      const muted = 'text-zinc-400';
+
+      const parseLink = (val) => {
+        if (!val) return null;
+        const idx = val.indexOf(':');
+        const kind = val.slice(0, idx);
+        const id = val.slice(idx + 1);
+        if (kind === 'deal') {
+          const d = deals.find((x) => String(x.id) === id);
+          return { type: 'deal', id, label: d ? `${d.company}${d.title ? ' — ' + d.title : ''}` : id };
+        }
+        return { type: 'company', id, label: id };
+      };
+      const linkValue = (l) => (l && (l.type === 'deal' || l.type === 'company') ? `${l.type}:${l.id}` : '');
+
+      const rows = useMemo(
+        () =>
+          tasks.map((t) => ({
+            t,
+            bucket: taskBucket(t),
+            due: taskDueISO(t),
+          })),
+        [tasks]
+      );
+
+      const counts = { Open: 0, Overdue: 0, Today: 0, Upcoming: 0, 'No date': 0, Done: 0, All: rows.length };
+      rows.forEach((r) => {
+        counts[r.bucket] += 1;
+        if (r.bucket !== 'Done') counts.Open += 1;
+      });
+      const weekAgo = addDaysISO(-7);
+      const doneThisWeek = rows.filter((r) => r.t.done && (r.t.completedAt || '').slice(0, 10) >= weekAgo).length;
+      const completionRate = rows.length ? Math.round((counts.Done / rows.length) * 100) : 0;
+
+      const needle = q.trim().toLowerCase();
+      const filtered = rows
+        .filter((r) => {
+          if (statusFilter === 'Open' && r.bucket === 'Done') return false;
+          if (statusFilter !== 'Open' && statusFilter !== 'All' && r.bucket !== statusFilter) return false;
+          if (typeFilter !== 'All' && (r.t.type || 'Task') !== typeFilter) return false;
+          if (assigneeFilter === 'Mine' && r.t.ownerId !== defaultOwnerId) return false;
+          if (assigneeFilter === 'Unassigned' && r.t.ownerId) return false;
+          if (assigneeFilter !== 'All' && assigneeFilter !== 'Mine' && assigneeFilter !== 'Unassigned' && r.t.ownerId !== assigneeFilter) return false;
+          if (teamFilter !== 'All' && r.t.teamId !== teamFilter) return false;
+          if (needle) {
+            const hay = [r.t.title, r.t.notes, r.t.link && r.t.link.label, (repsById[r.t.ownerId] || {}).name]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            if (!hay.includes(needle)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          const pa = PRIORITY_RANK[a.t.priority] ?? 2;
+          const pb = PRIORITY_RANK[b.t.priority] ?? 2;
+          if (sortBy === 'priority') return pa - pb || (a.due || '9999').localeCompare(b.due || '9999');
+          if (sortBy === 'newest') return String(b.t.createdAt || b.t.id).localeCompare(String(a.t.createdAt || a.t.id));
+          return (a.due || '9999').localeCompare(b.due || '9999') || pa - pb;
+        });
+
+      const groups = BUCKET_ORDER.map((b) => ({
+        bucket: b,
+        items: filtered
+          .filter((r) => r.bucket === b)
+          .sort((x, y) => (b === 'Done' ? String(y.t.completedAt || '').localeCompare(String(x.t.completedAt || '')) : 0)),
+      })).filter((g) => g.items.length > 0);
+
+      const bucketTone = {
+        Overdue: 'text-red-600',
+        Today: 'text-[#2B875E]',
+        Upcoming: dark ? 'text-zinc-300' : 'text-zinc-600',
+        'No date': muted,
+        Done: muted,
+      };
 
       const handleCreate = (e) => {
         e.preventDefault();
-        if (!newTaskTitle.trim()) return;
-        onAddTask(newTaskTitle.trim(), { ownerId: newOwnerId || defaultOwnerId, teamId: newTeamId });
-        setNewTaskTitle('');
+        if (!draft.title.trim()) return;
+        onAddTask({
+          title: draft.title.trim(),
+          type: draft.type,
+          priority: draft.priority,
+          dueDate: draft.dueDate,
+          ownerId: draft.ownerId,
+          teamId: draft.teamId,
+          link: parseLink(draft.link),
+          notes: draft.notes.trim(),
+        });
+        setDraft({ ...blank(), type: draft.type, ownerId: draft.ownerId });
       };
 
-      return (
-        <div className={`flex-1 rounded-2xl border p-5 sm:p-7 animate-fade-up flex flex-col ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-            <div className="flex items-center gap-1.5">
-              {['All', 'Overdue', 'Today', 'Upcoming'].map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => setBucketFilter(b)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer ${
-                    bucketFilter === b
-                      ? 'bg-[#141514] text-white'
-                      : dark ? 'bg-zinc-900 text-zinc-400' : 'bg-[#F4F5F2] text-zinc-600'
-                  }`}
-                >
-                  {b}
-                </button>
-              ))}
-            </div>
-            <span className="text-xs font-medium text-[#2B875E]">
-              {completedCount} of {tasks.length} tasks completed
-            </span>
-          </div>
+      const openFollowUps = followUps.filter(
+        (f) => !tasks.some((t) => !t.done && t.link && t.link.type === 'invoice' && t.link.id === f.inv.id)
+      );
+      const createFollowUp = (f) =>
+        onAddTask(
+          {
+            title: `Follow up ${f.inv.customer || 'customer'} — invoice ${f.inv.number || ''}`.trim(),
+            type: 'Follow-up',
+            priority: 'High',
+            dueDate: todayISO(),
+            ownerId: f.ownerId || '',
+            teamId: '',
+            link: { type: 'invoice', id: f.inv.id, label: `${f.inv.customer} · ${f.inv.number}` },
+            notes: `Outstanding ${invBalanceText(f.inv)} on invoice ${f.inv.number} (dated ${f.inv.date}).`,
+          },
+          true
+        );
 
-          <form onSubmit={handleCreate} className="flex flex-wrap gap-2 mb-5">
-            <input
-              type="text"
-              value={newTaskTitle}
-              onChange={(e) => setNewTaskTitle(e.target.value)}
-              placeholder="Add a follow-up task, deal review, or coaching action..."
-              className={`flex-1 min-w-[160px] px-3.5 py-2 rounded-xl border text-xs outline-none ${
-                dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
-              }`}
-            />
-            <select
-              value={newOwnerId || defaultOwnerId}
-              onChange={(e) => setNewOwnerId(e.target.value)}
-              aria-label="Assignee"
-              className={`px-2.5 py-2 rounded-xl border text-xs outline-none ${
-                dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
-              }`}
-            >
-              <option value="">Unassigned</option>
-              {reps.map((r) => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
-            {teams.length > 0 && (
-              <select
-                value={newTeamId}
-                onChange={(e) => setNewTeamId(e.target.value)}
-                aria-label="Team"
-                className={`px-2.5 py-2 rounded-xl border text-xs outline-none ${
-                  dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
+      const typeTone = (type) =>
+        type === 'Call' ? 'bg-sky-50 text-sky-700' :
+        type === 'Meeting' ? 'bg-violet-50 text-violet-700' :
+        type === 'Email' ? 'bg-amber-50 text-amber-800' :
+        type === 'Follow-up' ? 'bg-rose-50 text-rose-700' :
+        type === 'Demo' ? 'bg-indigo-50 text-indigo-700' :
+        dark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-600';
+
+      const statCards = [
+        { key: 'Open', label: 'Open', value: counts.Open, tone: '' },
+        { key: 'Overdue', label: 'Overdue', value: counts.Overdue, tone: counts.Overdue ? 'text-red-600' : '' },
+        { key: 'Today', label: 'Due today', value: counts.Today, tone: 'text-[#2B875E]' },
+        { key: 'Done', label: `Done · ${doneThisWeek} this week`, value: `${completionRate}%`, tone: '' },
+      ];
+
+      const field = (label, node) => (
+        <div>
+          <label className="block font-medium text-zinc-400 mb-1">{label}</label>
+          {node}
+        </div>
+      );
+
+      return (
+        <div className="flex-1 flex flex-col gap-4 animate-fade-up min-h-0">
+          {/* summary */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {statCards.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setStatusFilter(s.key)}
+                className={`text-left p-4 rounded-2xl border cursor-pointer transition-colors ${
+                  statusFilter === s.key
+                    ? dark ? 'border-zinc-500 bg-zinc-900' : 'border-[#141514] bg-white'
+                    : dark ? 'border-zinc-800 bg-[#181919]' : 'border-[#E6E8E5] bg-white'
                 }`}
               >
-                <option value="">No team</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            )}
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-[#141514] text-white text-xs font-medium cursor-pointer shrink-0"
-            >
-              + Add Task
-            </button>
-          </form>
+                <div className="text-[11px] text-zinc-400">{s.label}</div>
+                <div className={`text-2xl font-bold tabular-nums mt-0.5 ${s.tone}`}>{s.value}</div>
+              </button>
+            ))}
+          </div>
 
-          {filtered.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
-              <div className="text-xs font-semibold">No Tasks in Queue</div>
-              <p className="text-xs text-zinc-400 mt-1">Type an action item above or use <strong>+ Create</strong> to schedule follow-ups.</p>
-            </div>
-          ) : (
-            <div className="space-y-2.5 flex-1 overflow-y-auto">
-              {filtered.map((task) => {
-                const owner = repsById[task.ownerId];
-                return (
-                  <div
-                    key={task.id}
-                    onClick={() => onToggleTask(task.id)}
-                    className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
-                      dark ? 'bg-zinc-900/70 border-zinc-800 hover:bg-zinc-800/80' : 'bg-[#FAFBF9] border-[#ECEEED] hover:bg-[#F3F5F3]'
-                    }`}
+          {/* Books follow-ups */}
+          {openFollowUps.length > 0 && (
+            <div className={`rounded-2xl border p-4 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-[#FFFBF2] border-[#F3E3BC]'}`}>
+              <div className="flex items-center justify-between gap-3">
+                <button type="button" onClick={() => setShowFollow((v) => !v)} className="text-xs font-bold cursor-pointer text-left">
+                  {openFollowUps.length} overdue invoice{openFollowUps.length === 1 ? '' : 's'} from Acacia Books need a follow-up {showFollow ? '▾' : '▸'}
+                </button>
+                {showFollow && openFollowUps.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => openFollowUps.slice(0, 10).forEach((f) => createFollowUp(f))}
+                    className="px-3 py-1 rounded-full bg-[#141514] text-white text-[11px] font-medium cursor-pointer shrink-0"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={task.done}
-                        onChange={() => {}}
-                        className="w-4 h-4 rounded accent-[#141514] cursor-pointer"
-                      />
-                      <span className={`text-xs font-semibold truncate ${task.done ? 'line-through text-zinc-400' : ''}`}>
-                        {task.title}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
-                        task.priority === 'Urgent' ? 'bg-red-50 text-red-700' : task.priority === 'High' ? 'bg-amber-50 text-amber-800' : 'bg-zinc-100 text-zinc-600'
-                      }`}>
-                        {task.priority}
-                      </span>
-                      {task.teamId && teamsById[task.teamId] && (
-                        <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${dark ? 'bg-zinc-800 text-zinc-300' : 'bg-[#EAF8F1] text-[#2B875E]'}`}>
-                          {teamsById[task.teamId].name}
-                        </span>
-                      )}
-                      <span className="text-[11px] text-zinc-400 hidden sm:inline">{task.due}</span>
-                      {owner && <Avatar name={owner.name} initials={owner.initials} sizeClass="w-6 h-6 text-[10px]" />}
+                    Create all{openFollowUps.length > 10 ? ' (first 10)' : ''}
+                  </button>
+                )}
+              </div>
+              {showFollow && (
+                <div className="mt-3 space-y-2">
+                  {openFollowUps.slice(0, 6).map((f) => (
+                    <div key={f.inv.id} className="flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-semibold">{f.inv.customer || 'Customer'}</span>
+                        <span className="text-zinc-400"> · {f.inv.number} · {invBalanceText(f.inv)} due</span>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => onDeleteTask(task.id)}
-                        aria-label="Delete task"
-                        className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                        onClick={() => createFollowUp(f)}
+                        className={`px-3 py-1 rounded-full border text-[11px] font-medium cursor-pointer shrink-0 ${dark ? 'border-zinc-700 text-zinc-200' : 'border-zinc-300 text-zinc-700 bg-white'}`}
                       >
-                        <Icons.Trash />
+                        + Follow-up task
                       </button>
                     </div>
+                  ))}
+                  {openFollowUps.length > 6 && <div className="text-[11px] text-zinc-400">+ {openFollowUps.length - 6} more overdue invoices</div>}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className={`flex-1 rounded-2xl border p-5 sm:p-6 flex flex-col min-h-0 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
+            {/* add */}
+            <form onSubmit={handleCreate} className="mb-5 text-xs">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={draft.title}
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                  placeholder="Add a call, meeting, follow-up or action item..."
+                  className={`flex-1 min-w-[180px] ${inputCls}`}
+                />
+                <select value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value })} aria-label="Type" className={inputCls}>
+                  {TASK_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <input type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} aria-label="Due date" className={inputCls} />
+                <select value={draft.ownerId} onChange={(e) => setDraft({ ...draft, ownerId: e.target.value })} aria-label="Assignee" className={inputCls}>
+                  <option value="">Unassigned</option>
+                  {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#141514] text-white font-medium cursor-pointer shrink-0">+ Add</button>
+              </div>
+              <button type="button" onClick={() => setShowMore((v) => !v)} className="mt-2 text-zinc-400 hover:underline cursor-pointer">
+                {showMore ? 'Fewer details ▴' : 'More details (priority, team, link, notes) ▾'}
+              </button>
+              {showMore && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3">
+                  {field('Priority', (
+                    <select value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value })} className={`w-full ${inputCls}`}>
+                      {TASK_PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                  ))}
+                  {field('Team', (
+                    <select value={draft.teamId} onChange={(e) => setDraft({ ...draft, teamId: e.target.value })} className={`w-full ${inputCls}`}>
+                      <option value="">No team</option>
+                      {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  ))}
+                  {field('Linked to', (
+                    <select value={draft.link} onChange={(e) => setDraft({ ...draft, link: e.target.value })} className={`w-full ${inputCls}`}>
+                      <option value="">Nothing</option>
+                      {deals.length > 0 && (
+                        <optgroup label="Deals">
+                          {deals.map((d) => <option key={d.id} value={`deal:${d.id}`}>{d.company}{d.title ? ` — ${d.title}` : ''}</option>)}
+                        </optgroup>
+                      )}
+                      {companies.length > 0 && (
+                        <optgroup label="Companies">
+                          {companies.map((c) => <option key={c.id} value={`company:${c.name}`}>{c.name}</option>)}
+                        </optgroup>
+                      )}
+                    </select>
+                  ))}
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    {field('Notes', (
+                      <textarea rows={2} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} placeholder="Details, what to say, outcome expected..." className={`w-full ${inputCls}`} />
+                    ))}
                   </div>
-                );
-              })}
+                </div>
+              )}
+            </form>
+
+            {/* filters */}
+            <div className="flex flex-wrap items-center gap-2 mb-4 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['Open', 'Overdue', 'Today', 'Upcoming', 'No date', 'Done', 'All'].map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setStatusFilter(b)}
+                    className={`px-3 py-1 rounded-full font-medium cursor-pointer ${
+                      statusFilter === b ? 'bg-[#141514] text-white' : dark ? 'bg-zinc-900 text-zinc-400' : 'bg-[#F4F5F2] text-zinc-600'
+                    }`}
+                  >
+                    {b} <span className="opacity-60">{counts[b]}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks..." className={`w-36 ${inputCls}`} />
+                <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Filter by type" className={inputCls}>
+                  <option value="All">All types</option>
+                  {TASK_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} aria-label="Filter by assignee" className={inputCls}>
+                  <option value="All">Everyone</option>
+                  {defaultOwnerId && <option value="Mine">My tasks</option>}
+                  <option value="Unassigned">Unassigned</option>
+                  {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+                {teams.length > 0 && (
+                  <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} aria-label="Filter by team" className={inputCls}>
+                    <option value="All">All teams</option>
+                    {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                )}
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort" className={inputCls}>
+                  <option value="due">Sort: due date</option>
+                  <option value="priority">Sort: priority</option>
+                  <option value="newest">Sort: newest</option>
+                </select>
+              </div>
+            </div>
+
+            {/* list */}
+            {groups.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
+                <div className="text-xs font-semibold">{tasks.length === 0 ? 'No Tasks in Queue' : 'No tasks match these filters'}</div>
+                <p className="text-xs text-zinc-400 mt-1">
+                  {tasks.length === 0 ? 'Add a call, meeting or follow-up above to start your action queue.' : 'Try another status or clear the search.'}
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto space-y-5">
+                {groups.map((g) => (
+                  <div key={g.bucket}>
+                    <div className={`text-[11px] font-bold uppercase tracking-wide mb-2 ${bucketTone[g.bucket]}`}>
+                      {g.bucket} <span className="text-zinc-400 font-medium">· {g.items.length}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {g.items.map(({ t: task }) => {
+                        const owner = repsById[task.ownerId];
+                        const team = teamsById[task.teamId];
+                        const overdue = !task.done && taskBucket(task) === 'Overdue';
+                        return (
+                          <div
+                            key={task.id}
+                            className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border transition-colors ${
+                              dark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-[#FAFBF9] border-[#ECEEED]'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={!!task.done}
+                                onChange={() => onToggleTask(task.id)}
+                                aria-label="Mark done"
+                                className="w-4 h-4 mt-0.5 rounded accent-[#141514] cursor-pointer shrink-0"
+                              />
+                              <div className="min-w-0 cursor-pointer" onClick={() => setEdit({ ...task, linkVal: linkValue(task.link), dueDate: taskDueISO(task) || '' })}>
+                                <div className={`text-xs font-semibold ${task.done ? 'line-through text-zinc-400' : ''}`}>{task.title}</div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${typeTone(task.type || 'Task')}`}>{task.type || 'Task'}</span>
+                                  {task.link && task.link.label && (
+                                    <span className="text-[10.5px] text-zinc-400 truncate max-w-[220px]" title={task.link.label}>
+                                      {task.link.type === 'deal' ? 'Deal' : task.link.type === 'invoice' ? 'Invoice' : 'Company'}: {task.link.label}
+                                    </span>
+                                  )}
+                                  {task.notes && <span className="text-[10.5px] text-zinc-400 truncate max-w-[260px]" title={task.notes}>· {task.notes}</span>}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                              <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
+                                task.priority === 'Urgent' ? 'bg-red-50 text-red-700' : task.priority === 'High' ? 'bg-amber-50 text-amber-800' : dark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-600'
+                              }`}>
+                                {task.priority || 'Normal'}
+                              </span>
+                              {team && (
+                                <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${dark ? 'bg-zinc-800 text-zinc-300' : 'bg-[#EAF8F1] text-[#2B875E]'}`}>{team.name}</span>
+                              )}
+                              <span className={`text-[11px] tabular-nums ${overdue ? 'text-red-600 font-semibold' : 'text-zinc-400'}`}>{dueLabel(task)}</span>
+                              {owner && <Avatar name={owner.name} initials={owner.initials} sizeClass="w-6 h-6 text-[10px]" />}
+                              <button type="button" onClick={() => setEdit({ ...task, linkVal: linkValue(task.link), dueDate: taskDueISO(task) || '' })} className="text-[11px] text-zinc-400 hover:text-zinc-700 cursor-pointer">Edit</button>
+                              <button type="button" onClick={() => onDeleteTask(task.id)} aria-label="Delete task" className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer">
+                                <Icons.Trash />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* edit dialog */}
+          {edit && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <div onClick={() => setEdit(null)} className="fixed inset-0 bg-black/30" />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!edit.title.trim()) return;
+                  const keepLink = edit.link && edit.link.type === 'invoice' ? edit.link : parseLink(edit.linkVal);
+                  onUpdateTask(edit.id, {
+                    title: edit.title.trim(),
+                    type: edit.type || 'Task',
+                    priority: edit.priority || 'Normal',
+                    dueDate: edit.dueDate || '',
+                    due: edit.dueDate ? '' : edit.due,
+                    ownerId: edit.ownerId || '',
+                    teamId: edit.teamId || '',
+                    link: keepLink,
+                    notes: (edit.notes || '').trim(),
+                  });
+                  setEdit(null);
+                }}
+                className={`relative z-10 w-full max-w-lg rounded-2xl border p-6 text-xs space-y-3 max-h-[90vh] overflow-y-auto ${
+                  dark ? 'bg-[#181919] border-zinc-800 text-zinc-100' : 'bg-white border-[#E6E8E5]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-semibold tracking-tight">Edit task</h3>
+                  <button type="button" onClick={() => setEdit(null)} className="p-1.5 text-zinc-400 cursor-pointer"><Icons.Close /></button>
+                </div>
+                {field('Title *', <input type="text" required autoFocus value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} className={`w-full ${inputCls}`} />)}
+                <div className="grid grid-cols-2 gap-3">
+                  {field('Type', (
+                    <select value={edit.type || 'Task'} onChange={(e) => setEdit({ ...edit, type: e.target.value })} className={`w-full ${inputCls}`}>
+                      {TASK_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  ))}
+                  {field('Priority', (
+                    <select value={edit.priority === 'Medium' ? 'Normal' : edit.priority || 'Normal'} onChange={(e) => setEdit({ ...edit, priority: e.target.value })} className={`w-full ${inputCls}`}>
+                      {TASK_PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                  ))}
+                  {field('Due date', <input type="date" value={edit.dueDate || ''} onChange={(e) => setEdit({ ...edit, dueDate: e.target.value })} className={`w-full ${inputCls}`} />)}
+                  {field('Assignee', (
+                    <select value={edit.ownerId || ''} onChange={(e) => setEdit({ ...edit, ownerId: e.target.value })} className={`w-full ${inputCls}`}>
+                      <option value="">Unassigned</option>
+                      {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </select>
+                  ))}
+                </div>
+                {teams.length > 0 && field('Team', (
+                  <select value={edit.teamId || ''} onChange={(e) => setEdit({ ...edit, teamId: e.target.value })} className={`w-full ${inputCls}`}>
+                    <option value="">No team</option>
+                    {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                ))}
+                {edit.link && edit.link.type === 'invoice'
+                  ? field('Linked to', <div className="text-zinc-400">Invoice: {edit.link.label}</div>)
+                  : field('Linked to', (
+                      <select value={edit.linkVal || ''} onChange={(e) => setEdit({ ...edit, linkVal: e.target.value })} className={`w-full ${inputCls}`}>
+                        <option value="">Nothing</option>
+                        {deals.length > 0 && (
+                          <optgroup label="Deals">
+                            {deals.map((d) => <option key={d.id} value={`deal:${d.id}`}>{d.company}{d.title ? ` — ${d.title}` : ''}</option>)}
+                          </optgroup>
+                        )}
+                        {companies.length > 0 && (
+                          <optgroup label="Companies">
+                            {companies.map((c) => <option key={c.id} value={`company:${c.name}`}>{c.name}</option>)}
+                          </optgroup>
+                        )}
+                      </select>
+                    ))}
+                {field('Notes', <textarea rows={3} value={edit.notes || ''} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} className={`w-full ${inputCls}`} />)}
+                <div className="flex items-center justify-between pt-1">
+                  <button type="button" onClick={() => { onDeleteTask(edit.id); setEdit(null); }} className="px-4 py-2 rounded-full border border-red-200 text-red-600 cursor-pointer">Delete</button>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setEdit(null)} className="px-4 py-2 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Cancel</button>
+                    <button type="submit" className="px-5 py-2 rounded-full bg-[#141514] text-white font-semibold cursor-pointer">Save</button>
+                  </div>
+                </div>
+              </form>
             </div>
           )}
         </div>
@@ -2752,48 +3168,108 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
 
     // -------------------------------------------------------------------------
     // MODULE: TEAMS (members are picked from the employees saved in Acacia Books)
+    // Team lead, description, sales roll-up from Books invoices, task load per member, team task list.
     // -------------------------------------------------------------------------
-    function TeamsModule({ teams, employees, empState, onSaveTeam, onDeleteTeam, onReloadEmployees, dark }) {
-      const [editingId, setEditingId] = useState(null); // null = list view, 'new' or a team id
+    function repForMember(m, reps) {
+      return (
+        reps.find((r) => r.employeeKey && r.employeeKey === m.key) ||
+        (m.email && reps.find((r) => (r.userEmail || '').toLowerCase() === String(m.email).toLowerCase())) ||
+        reps.find((r) => (r.name || '').trim().toLowerCase() === (m.name || '').trim().toLowerCase()) ||
+        null
+      );
+    }
+    function teamStats(team, reps, tasks) {
+      const members = (team.members || []).map((m) => {
+        const rep = repForMember(m, reps);
+        const mine = rep ? tasks.filter((t) => t.ownerId === rep.id && !t.done) : [];
+        return {
+          m,
+          rep,
+          open: mine.length,
+          overdue: mine.filter((t) => taskBucket(t) === 'Overdue').length,
+        };
+      });
+      const linked = members.filter((x) => x.rep);
+      const revenueK = linked.reduce((s, x) => s + (x.rep.closedWonK || 0), 0);
+      const quotaK = linked.reduce((s, x) => s + (x.rep.quotaK || 0), 0);
+      const teamTasks = tasks.filter((t) => t.teamId === team.id);
+      return {
+        members,
+        linkedCount: linked.length,
+        revenueK,
+        quotaK,
+        attainment: quotaK > 0 ? Math.round((revenueK / quotaK) * 100) : 0,
+        open: teamTasks.filter((t) => !t.done).length,
+        overdue: teamTasks.filter((t) => taskBucket(t) === 'Overdue').length,
+        done: teamTasks.filter((t) => t.done).length,
+        teamTasks,
+      };
+    }
+
+    function TeamsModule({
+      teams,
+      employees,
+      empState,
+      reps = [],
+      tasks = [],
+      periodLabel = '',
+      onSaveTeam,
+      onDeleteTeam,
+      onReloadEmployees,
+      onAddTask,
+      onViewTasks,
+      dark,
+    }) {
+      const [editingId, setEditingId] = useState(null); // null = list, 'new' or a team id (form)
+      const [viewId, setViewId] = useState(null); // team id (detail)
       const [name, setName] = useState('');
+      const [description, setDescription] = useState('');
+      const [leadKey, setLeadKey] = useState('');
       const [picked, setPicked] = useState([]);
       const [q, setQ] = useState('');
+      const [deptFilter, setDeptFilter] = useState('All');
+      const [teamQ, setTeamQ] = useState('');
       const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+      const [quickTitle, setQuickTitle] = useState('');
+      const [quickDate, setQuickDate] = useState(todayISO());
 
       const inputCls = `w-full px-3 py-2 rounded-xl border text-xs outline-none ${
         dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'
       }`;
+      const card = `rounded-2xl border p-5 sm:p-7 animate-fade-up ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`;
+      const tile = `p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`;
+      const rowBox = `p-4 rounded-xl border ${dark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-[#FAFBF9] border-[#ECEEED]'}`;
 
       const startNew = () => {
-        setName('');
-        setPicked([]);
-        setQ('');
+        setName(''); setDescription(''); setLeadKey(''); setPicked([]); setQ(''); setDeptFilter('All');
         setEditingId('new');
       };
       const startEdit = (team) => {
         setName(team.name);
+        setDescription(team.description || '');
+        setLeadKey(team.leadKey || '');
         setPicked((team.members || []).map((m) => m.key));
-        setQ('');
+        setQ(''); setDeptFilter('All');
         setEditingId(team.id);
       };
-      const toggle = (key) =>
-        setPicked((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+      const toggle = (key) => setPicked((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
 
       const editingTeam = teams.find((t) => t.id === editingId) || null;
-      // Members already on the team who are no longer in Books keep showing from their saved copy.
       const pool = (() => {
         const byKey = {};
         employees.forEach((e) => { byKey[e.key] = e; });
         const extra = ((editingTeam && editingTeam.members) || []).filter((m) => !byKey[m.key]);
         return [...employees, ...extra];
       })();
+      const departments = Array.from(new Set(pool.map((e) => e.department).filter(Boolean)));
       const needle = q.trim().toLowerCase();
       const visible = pool.filter(
         (e) =>
-          !needle ||
-          (e.name || '').toLowerCase().includes(needle) ||
-          (e.position || '').toLowerCase().includes(needle) ||
-          (e.department || '').toLowerCase().includes(needle)
+          (deptFilter === 'All' || e.department === deptFilter) &&
+          (!needle ||
+            (e.name || '').toLowerCase().includes(needle) ||
+            (e.position || '').toLowerCase().includes(needle) ||
+            (e.department || '').toLowerCase().includes(needle))
       );
 
       const handleSave = (e) => {
@@ -2813,15 +3289,17 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
         onSaveTeam({
           id: editingTeam ? editingTeam.id : `team-${Date.now()}`,
           name: name.trim(),
+          description: description.trim(),
+          leadKey: picked.includes(leadKey) ? leadKey : '',
           members,
           createdAt: editingTeam ? editingTeam.createdAt : new Date().toISOString(),
         });
         setEditingId(null);
       };
 
-      const card = `rounded-2xl border p-5 sm:p-7 animate-fade-up ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`;
-
+      /* ---------------- form ---------------- */
       if (editingId) {
+        const pickedMembers = pool.filter((e) => picked.includes(e.key));
         return (
           <div className={`flex-1 ${card}`}>
             <form onSubmit={handleSave} className="space-y-4 text-xs">
@@ -2829,16 +3307,53 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                 <h2 className="text-base font-semibold tracking-tight">{editingTeam ? 'Edit team' : 'New team'}</h2>
                 <button type="button" onClick={() => setEditingId(null)} className="text-zinc-400 hover:text-zinc-600 cursor-pointer">Cancel</button>
               </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-medium text-zinc-400 mb-1">Team name *</label>
+                  <input type="text" required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Sales team" className={inputCls} />
+                </div>
+                <div>
+                  <label className="block font-medium text-zinc-400 mb-1">Team lead</label>
+                  <select value={picked.includes(leadKey) ? leadKey : ''} onChange={(e) => setLeadKey(e.target.value)} className={inputCls}>
+                    <option value="">No lead</option>
+                    {pickedMembers.map((e) => <option key={e.key} value={e.key}>{e.name}</option>)}
+                  </select>
+                </div>
+              </div>
               <div>
-                <label className="block font-medium text-zinc-400 mb-1">Team name *</label>
-                <input type="text" required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Sales team" className={inputCls} />
+                <label className="block font-medium text-zinc-400 mb-1">What does this team do?</label>
+                <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Nairobi retail accounts and walk-in sales" className={inputCls} />
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-medium text-zinc-400">Members (from Acacia Books employees)</label>
                   <span className="text-zinc-400">{picked.length} selected</span>
                 </div>
-                <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search employees..." className={`${inputCls} mb-2`} />
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search employees..." className={`${inputCls} flex-1 min-w-[160px]`} />
+                  {visible.length > 0 && (
+                    <>
+                      <button type="button" onClick={() => setPicked((prev) => Array.from(new Set([...prev, ...visible.map((v) => v.key)])))} className="px-3 py-1.5 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Select shown</button>
+                      <button type="button" onClick={() => setPicked([])} className="px-3 py-1.5 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Clear</button>
+                    </>
+                  )}
+                </div>
+                {departments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {['All', ...departments].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDeptFilter(d)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                          deptFilter === d ? 'bg-[#141514] text-white' : dark ? 'bg-zinc-900 text-zinc-400' : 'bg-[#F4F5F2] text-zinc-600'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {empState === 'loading' && <p className="text-zinc-400 py-3">Loading employees from Books…</p>}
                 {empState === 'none' && <p className="text-zinc-400 py-3">Sign in to load your Books employees.</p>}
                 {empState === 'error' && (
@@ -2855,7 +3370,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                 )}
                 {pool.length > 0 && (
                   <div className={`max-h-72 overflow-y-auto rounded-xl border divide-y ${dark ? 'border-zinc-800 divide-zinc-800' : 'border-[#ECEEED] divide-[#F1F2F1]'}`}>
-                    {visible.length === 0 && <div className="p-3 text-zinc-400">No employee matches “{q}”.</div>}
+                    {visible.length === 0 && <div className="p-3 text-zinc-400">No employee matches.</div>}
                     {visible.map((emp) => (
                       <label key={emp.key} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${dark ? 'hover:bg-zinc-900' : 'hover:bg-[#F7F8F6]'}`}>
                         <input type="checkbox" checked={picked.includes(emp.key)} onChange={() => toggle(emp.key)} className="w-4 h-4 accent-[#141514]" />
@@ -2875,50 +3390,231 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
         );
       }
 
+      /* ---------------- detail ---------------- */
+      const viewTeam = teams.find((t) => t.id === viewId) || null;
+      if (viewTeam) {
+        const st = teamStats(viewTeam, reps, tasks);
+        const lead = (viewTeam.members || []).find((m) => m.key === viewTeam.leadKey);
+        const openTeamTasks = st.teamTasks
+          .filter((t) => !t.done)
+          .sort((a, b) => (taskDueISO(a) || '9999').localeCompare(taskDueISO(b) || '9999'))
+          .slice(0, 8);
+        const attColor = st.attainment >= 100 ? 'bg-[#44B684]' : st.attainment >= 60 ? 'bg-amber-400' : 'bg-zinc-400';
+        return (
+          <div className={`flex-1 ${card} space-y-5`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <button type="button" onClick={() => setViewId(null)} className="text-xs text-zinc-400 hover:underline cursor-pointer mb-1">← All teams</button>
+                <h2 className="text-lg font-semibold tracking-tight">{viewTeam.name}</h2>
+                {viewTeam.description && <p className="text-xs text-zinc-400 mt-0.5">{viewTeam.description}</p>}
+                {lead && <p className="text-xs mt-1"><span className="text-zinc-400">Lead:</span> <span className="font-semibold">{lead.name}</span></p>}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <button type="button" onClick={() => startEdit(viewTeam)} className="px-3 py-1.5 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Edit</button>
+                {confirmDeleteId === viewTeam.id ? (
+                  <button type="button" onClick={() => { onDeleteTeam(viewTeam.id); setConfirmDeleteId(null); setViewId(null); }} className="px-3 py-1.5 rounded-full bg-red-600 text-white cursor-pointer">Confirm delete</button>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDeleteId(viewTeam.id)} className="px-3 py-1.5 rounded-full border border-red-200 text-red-600 cursor-pointer">Delete</button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className={tile}>
+                <div className="text-[11px] text-zinc-400">Sales · {periodLabel}</div>
+                <div className="text-lg font-bold tabular-nums mt-0.5">{CUR.sym}{fmtK(st.revenueK)}</div>
+                {st.quotaK > 0 && (
+                  <>
+                    <div className="h-1.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 mt-2 overflow-hidden">
+                      <div className={`h-full ${attColor}`} style={{ width: `${Math.min(100, st.attainment)}%` }} />
+                    </div>
+                    <div className="text-[10.5px] text-zinc-400 mt-1">{st.attainment}% of {CUR.sym}{fmtK(st.quotaK)} quota</div>
+                  </>
+                )}
+              </div>
+              <div className={tile}><div className="text-[11px] text-zinc-400">Members</div><div className="text-lg font-bold mt-0.5">{(viewTeam.members || []).length}</div><div className="text-[10.5px] text-zinc-400 mt-1">{st.linkedCount} with a sales profile</div></div>
+              <div className={tile}><div className="text-[11px] text-zinc-400">Open team tasks</div><div className="text-lg font-bold mt-0.5">{st.open}</div><div className={`text-[10.5px] mt-1 ${st.overdue ? 'text-red-600 font-semibold' : 'text-zinc-400'}`}>{st.overdue} overdue</div></div>
+              <div className={tile}><div className="text-[11px] text-zinc-400">Completed</div><div className="text-lg font-bold mt-0.5">{st.done}</div><div className="text-[10.5px] text-zinc-400 mt-1">team tasks done</div></div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-semibold mb-2">Members</h3>
+              {(viewTeam.members || []).length === 0 ? (
+                <p className="text-xs text-zinc-400">No members yet. Edit the team to add employees from Books.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-zinc-400 border-b border-zinc-200/70 dark:border-zinc-800">
+                        <th className="py-2 pr-3 font-medium">Member</th>
+                        <th className="py-2 px-3 font-medium text-right">Sales</th>
+                        <th className="py-2 px-3 font-medium text-right">Quota</th>
+                        <th className="py-2 px-3 font-medium text-right">Open tasks</th>
+                        <th className="py-2 pl-3 font-medium text-right">Overdue</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {st.members.map(({ m, rep, open, overdue }) => (
+                        <tr key={m.key} className="border-b border-zinc-100 dark:border-zinc-900">
+                          <td className="py-2.5 pr-3">
+                            <div className="flex items-center gap-2.5">
+                              <Avatar name={m.name} sizeClass="w-7 h-7 text-[10px]" />
+                              <div className="min-w-0">
+                                <div className="font-semibold">{m.name}{m.key === viewTeam.leadKey && <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]">Lead</span>}</div>
+                                <div className="text-[10.5px] text-zinc-400">{[m.position, m.department].filter(Boolean).join(' · ') || '—'}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{rep ? `${CUR.sym}${fmtK(rep.closedWonK)}` : <span className="text-zinc-400">No sales profile</span>}</td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{rep ? `${rep.attainment}%` : '—'}</td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{rep ? open : '—'}</td>
+                          <td className={`py-2.5 pl-3 text-right tabular-nums ${overdue ? 'text-red-600 font-semibold' : ''}`}>{rep ? overdue : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold">Team tasks</h3>
+                <button type="button" onClick={() => onViewTasks(viewTeam.id)} className="text-xs text-zinc-400 hover:underline cursor-pointer">Open in Tasks →</button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!quickTitle.trim()) return;
+                  onAddTask({ title: quickTitle.trim(), teamId: viewTeam.id, dueDate: quickDate, type: 'Task', priority: 'Normal', ownerId: '' });
+                  setQuickTitle('');
+                }}
+                className="flex flex-wrap gap-2 mb-3"
+              >
+                <input type="text" value={quickTitle} onChange={(e) => setQuickTitle(e.target.value)} placeholder={`Add a task for ${viewTeam.name}...`} className={`${inputCls} flex-1 min-w-[160px]`} />
+                <input type="date" value={quickDate} onChange={(e) => setQuickDate(e.target.value)} className={`${inputCls} w-auto`} />
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#141514] text-white text-xs font-medium cursor-pointer">+ Add</button>
+              </form>
+              {openTeamTasks.length === 0 ? (
+                <p className="text-xs text-zinc-400">No open tasks for this team.</p>
+              ) : (
+                <div className="space-y-2">
+                  {openTeamTasks.map((t) => (
+                    <div key={t.id} className={`flex items-center justify-between gap-3 text-xs ${rowBox} !p-3`}>
+                      <span className="font-semibold truncate">{t.title}</span>
+                      <span className={`shrink-0 tabular-nums ${taskBucket(t) === 'Overdue' ? 'text-red-600 font-semibold' : 'text-zinc-400'}`}>{dueLabel(t)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      /* ---------------- list ---------------- */
+      const tn = teamQ.trim().toLowerCase();
+      const shown = teams.filter(
+        (t) =>
+          !tn ||
+          (t.name || '').toLowerCase().includes(tn) ||
+          (t.description || '').toLowerCase().includes(tn) ||
+          (t.members || []).some((m) => (m.name || '').toLowerCase().includes(tn))
+      );
+      const allStats = teams.map((t) => teamStats(t, reps, tasks));
+      const uniqueMembers = new Set();
+      teams.forEach((t) => (t.members || []).forEach((m) => uniqueMembers.add(m.key)));
+      const totalOpen = allStats.reduce((s, x) => s + x.open, 0);
+      const totalOverdue = allStats.reduce((s, x) => s + x.overdue, 0);
+      const totalRevenue = allStats.reduce((s, x) => s + x.revenueK, 0);
+
       return (
         <div className={`flex-1 ${card}`}>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div>
               <h2 className="text-base font-semibold tracking-tight">Teams</h2>
-              <p className="text-xs mt-0.5 text-zinc-400">Group your Acacia Books employees into teams, then assign tasks to a team.</p>
+              <p className="text-xs mt-0.5 text-zinc-400">Group your Acacia Books employees into teams, track their sales and workload, and assign tasks to a team.</p>
             </div>
-            <button type="button" onClick={startNew} className="px-4 py-2 rounded-xl bg-[#141514] text-white text-xs font-medium cursor-pointer">+ New team</button>
+            <div className="flex items-center gap-2">
+              {teams.length > 3 && (
+                <input type="text" value={teamQ} onChange={(e) => setTeamQ(e.target.value)} placeholder="Search teams..." className={`${inputCls} w-40`} />
+              )}
+              <button type="button" onClick={startNew} className="px-4 py-2 rounded-xl bg-[#141514] text-white text-xs font-medium cursor-pointer">+ New team</button>
+            </div>
           </div>
+
           {teams.length === 0 ? (
             <div className="py-12 text-center">
               <div className="text-xs font-semibold">No teams yet</div>
               <p className="text-xs text-zinc-400 mt-1">Create a team and pick its members from your employees.</p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {teams.map((team) => (
-                <div key={team.id} className={`p-4 rounded-xl border ${dark ? 'bg-zinc-900/70 border-zinc-800' : 'bg-[#FAFBF9] border-[#ECEEED]'}`}>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">{team.name}</div>
-                      <div className="text-[11px] text-zinc-400">{(team.members || []).length} member{(team.members || []).length === 1 ? '' : 's'}</div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 text-xs">
-                      <button type="button" onClick={() => startEdit(team)} className="px-3 py-1 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Edit</button>
-                      {confirmDeleteId === team.id ? (
-                        <button type="button" onClick={() => { onDeleteTeam(team.id); setConfirmDeleteId(null); }} className="px-3 py-1 rounded-full bg-red-600 text-white cursor-pointer">Confirm delete</button>
-                      ) : (
-                        <button type="button" onClick={() => setConfirmDeleteId(team.id)} className="px-3 py-1 rounded-full border border-red-200 text-red-600 cursor-pointer">Delete</button>
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+                <div className={tile}><div className="text-[11px] text-zinc-400">Teams</div><div className="text-lg font-bold mt-0.5">{teams.length}</div></div>
+                <div className={tile}><div className="text-[11px] text-zinc-400">People in teams</div><div className="text-lg font-bold mt-0.5">{uniqueMembers.size}</div></div>
+                <div className={tile}><div className="text-[11px] text-zinc-400">Open team tasks</div><div className="text-lg font-bold mt-0.5">{totalOpen}</div><div className={`text-[10.5px] mt-1 ${totalOverdue ? 'text-red-600 font-semibold' : 'text-zinc-400'}`}>{totalOverdue} overdue</div></div>
+                <div className={tile}><div className="text-[11px] text-zinc-400">Team sales · {periodLabel}</div><div className="text-lg font-bold tabular-nums mt-0.5">{CUR.sym}{fmtK(totalRevenue)}</div></div>
+              </div>
+
+              {shown.length === 0 && <p className="text-xs text-zinc-400 py-6 text-center">No team matches “{teamQ}”.</p>}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                {shown.map((team) => {
+                  const st = teamStats(team, reps, tasks);
+                  const members = team.members || [];
+                  const lead = members.find((m) => m.key === team.leadKey);
+                  return (
+                    <div key={team.id} className={rowBox}>
+                      <div className="flex items-start justify-between gap-3">
+                        <button type="button" onClick={() => setViewId(team.id)} className="min-w-0 text-left cursor-pointer">
+                          <div className="text-sm font-semibold truncate">{team.name}</div>
+                          <div className="text-[11px] text-zinc-400">
+                            {members.length} member{members.length === 1 ? '' : 's'}{lead ? ` · Lead: ${lead.name}` : ''}
+                          </div>
+                          {team.description && <div className="text-[11px] text-zinc-400 mt-1 line-clamp-2">{team.description}</div>}
+                        </button>
+                        <div className="flex items-center gap-2 shrink-0 text-xs">
+                          <button type="button" onClick={() => setViewId(team.id)} className="px-3 py-1 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Open</button>
+                          <button type="button" onClick={() => startEdit(team)} className="px-3 py-1 rounded-full border border-zinc-300 text-zinc-600 cursor-pointer">Edit</button>
+                          {confirmDeleteId === team.id ? (
+                            <button type="button" onClick={() => { onDeleteTeam(team.id); setConfirmDeleteId(null); }} className="px-3 py-1 rounded-full bg-red-600 text-white cursor-pointer">Confirm</button>
+                          ) : (
+                            <button type="button" onClick={() => setConfirmDeleteId(team.id)} className="px-3 py-1 rounded-full border border-red-200 text-red-600 cursor-pointer">Delete</button>
+                          )}
+                        </div>
+                      </div>
+
+                      {members.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                          {members.slice(0, 6).map((m) => (
+                            <span key={m.key} title={[m.position, m.department].filter(Boolean).join(' · ')} className={`text-[11px] px-2.5 py-1 rounded-full ${dark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-[#E5E7E5] text-zinc-700'}`}>
+                              {m.name}{m.key === team.leadKey ? ' ★' : ''}
+                            </span>
+                          ))}
+                          {members.length > 6 && <span className="text-[11px] text-zinc-400">+{members.length - 6} more</span>}
+                        </div>
                       )}
+
+                      <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-zinc-200/60 dark:border-zinc-800 text-[11px]">
+                        <div>
+                          <div className="text-zinc-400">Sales</div>
+                          <div className="font-bold tabular-nums">{CUR.sym}{fmtK(st.revenueK)}</div>
+                          {st.quotaK > 0 && <div className="text-zinc-400">{st.attainment}% of quota</div>}
+                        </div>
+                        <div>
+                          <div className="text-zinc-400">Open tasks</div>
+                          <div className="font-bold tabular-nums">{st.open}</div>
+                          <div className={st.overdue ? 'text-red-600 font-semibold' : 'text-zinc-400'}>{st.overdue} overdue</div>
+                        </div>
+                        <div className="text-right">
+                          <button type="button" onClick={() => onViewTasks(team.id)} className="text-zinc-400 hover:underline cursor-pointer">Tasks →</button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  {(team.members || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-3">
-                      {team.members.map((m) => (
-                        <span key={m.key} title={[m.position, m.department].filter(Boolean).join(' · ')} className={`text-[11px] px-2.5 py-1 rounded-full ${dark ? 'bg-zinc-800 text-zinc-200' : 'bg-white border border-[#E5E7E4] text-zinc-700'}`}>
-                          {m.name}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       );
@@ -3225,6 +3921,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
       const [baseCurrency, setBaseCurrency] = useState('KES');
       CUR.code = baseCurrency;
       CUR.sym = currencySymbol(baseCurrency);
+      const [taskTeamPreset, setTaskTeamPreset] = useState('');
       const loadEmployees = () => {
         const sync = window.AcxTeamSync;
         if (!sync || typeof sync.employees !== 'function') {
@@ -3574,6 +4271,43 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
           .sort((a, b) => b.closedWonK - a.closedWonK || b.attainment - a.attainment);
       }, [appState.reps, appState.deals, timeframeFactor, invoiceSales]);
 
+      // Overdue unpaid Books invoices become suggested follow-up tasks (owner = the rep matched to the invoice's sales person)
+      const taskFollowUps = useMemo(
+        () =>
+          invoices
+            .filter((inv) => !inv.isPaid && invoiceOverdue(inv))
+            .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+            .map((inv) => ({ inv, ownerId: (matchInvoiceToRep(inv, appState.reps, employees).rep || {}).id || '' })),
+        [invoices, appState.reps, employees]
+      );
+
+      const addTask = (fields, silent) => {
+        const task = {
+          id: newTaskId(),
+          title: fields.title,
+          type: fields.type || 'Task',
+          priority: fields.priority || 'Normal',
+          dueDate: fields.dueDate || '',
+          due: '',
+          bucket: '',
+          ownerId: fields.ownerId || '',
+          teamId: fields.teamId || '',
+          link: fields.link || null,
+          notes: fields.notes || '',
+          done: false,
+          createdAt: new Date().toISOString(),
+        };
+        setAppState((prev) => ({ ...prev, tasks: [task, ...prev.tasks] }));
+        if (!silent) showToast('Task added to queue');
+      };
+      const updateTask = (id, patch) => {
+        setAppState((prev) => ({ ...prev, tasks: prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+        showToast('Task updated');
+      };
+      useEffect(() => {
+        if (activeNav !== 'Tasks & Activities') setTaskTeamPreset('');
+      }, [activeNav]);
+
       const repsById = useMemo(() => {
         const map = {};
         computedReps.forEach((r) => {
@@ -3733,15 +4467,21 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
           setActiveNav('Companies');
           showToast(`Added company "${newCo.name}"`);
         } else if (createModalType === 'Create Task') {
+          const dueRaw = fDateOrPhone.trim();
           const newTask = {
-            id: `t-${Date.now()}`,
+            id: newTaskId(),
             title: fName.trim(),
-            bucket: 'Today',
+            type: 'Task',
             priority: fRegionOrCategory || 'High',
-            due: fDateOrPhone.trim() || 'Today',
+            dueDate: /^\d{4}-\d{2}-\d{2}$/.test(dueRaw) ? dueRaw : /^tomorrow$/i.test(dueRaw) ? addDaysISO(1) : todayISO(),
+            due: '',
+            bucket: '',
             ownerId: fOwnerId || appState.reps[0]?.id || '',
             teamId: fTeamId || '',
+            notes: '',
+            link: null,
             done: false,
+            createdAt: new Date().toISOString(),
           };
           setAppState((prev) => ({
             ...prev,
@@ -4772,32 +5512,21 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   repsById={repsById}
                   reps={appState.reps}
                   teams={appState.teams}
+                  deals={appState.deals}
+                  companies={companiesWithBooks}
+                  followUps={taskFollowUps}
                   defaultOwnerId={myRepId || ''}
+                  presetTeam={taskTeamPreset}
                   onToggleTask={(id) =>
                     setAppState((prev) => ({
                       ...prev,
-                      tasks: prev.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
+                      tasks: prev.tasks.map((t) =>
+                        t.id === id ? { ...t, done: !t.done, completedAt: !t.done ? new Date().toISOString() : '' } : t
+                      ),
                     }))
                   }
-                  onAddTask={(title, opts = {}) => {
-                    setAppState((prev) => ({
-                      ...prev,
-                      tasks: [
-                        {
-                          id: `t-${Date.now()}`,
-                          title,
-                          bucket: 'Today',
-                          priority: 'High',
-                          due: 'Today',
-                          ownerId: opts.ownerId || '',
-                          teamId: opts.teamId || '',
-                          done: false,
-                        },
-                        ...prev.tasks,
-                      ],
-                    }));
-                    showToast('Task added to queue');
-                  }}
+                  onAddTask={addTask}
+                  onUpdateTask={updateTask}
                   onDeleteTask={(id) =>
                     setAppState((prev) => ({
                       ...prev,
@@ -4813,6 +5542,14 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   teams={appState.teams}
                   employees={employees}
                   empState={empState}
+                  reps={computedReps}
+                  tasks={appState.tasks}
+                  periodLabel={timeframe}
+                  onAddTask={addTask}
+                  onViewTasks={(teamId) => {
+                    setTaskTeamPreset(teamId);
+                    setActiveNav('Tasks & Activities');
+                  }}
                   onReloadEmployees={loadEmployees}
                   onSaveTeam={(team) => {
                     setAppState((prev) => {
@@ -5315,7 +6052,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                             onChange={(e) => setFRegionOrCategory(e.target.value)}
                             className={`w-full px-3 py-2 rounded-xl border outline-none ${dark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-[#FAFBF9] border-[#E5E7E5]'}`}
                           >
-                            {['Urgent', 'High', 'Medium'].map((p) => (
+                            {['Urgent', 'High', 'Normal', 'Low'].map((p) => (
                               <option key={p} value={p}>{p}</option>
                             ))}
                           </select>
@@ -5323,7 +6060,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                         <div>
                           <label className="block font-medium text-zinc-400 mb-1">Due Date</label>
                           <input
-                            type="text"
+                            type="date"
                             value={fDateOrPhone}
                             onChange={(e) => setFDateOrPhone(e.target.value)}
                             placeholder="Today"
