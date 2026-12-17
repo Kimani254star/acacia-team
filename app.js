@@ -28,13 +28,15 @@ const PERIOD_PRESETS = [
   { key: "all", label: "All time" },
   { key: "custom", label: "Custom range..." }
 ];
-const CUR = { code: "KES", sym: "KSh " };
+const CUR = { code: "KES", sym: "KSh ", rate: 1 };   // rate: base-currency units in 1 unit shown
+const VIEW_CUR_KEY = "acacia_team_view_currency";
 function currencySymbol(code) {
   const c = String(code || "KES").toUpperCase();
   const map = { KES: "KSh ", USD: "$", EUR: "\u20AC", GBP: "\xA3", JPY: "\xA5", INR: "\u20B9", CNY: "CN\xA5", ZAR: "R ", NGN: "\u20A6" };
   return map[c] || c + " ";
 }
-const full = (k) => Math.round((Number(k) || 0) * 1e5) / 100;
+const full = (k) => Math.round((Number(k) || 0) * 1e5 / CUR.rate) / 100;
+const fromInput = (v) => (Number(v) || 0) * CUR.rate / 1e3;   // typed amount -> stored (base, thousands)
 const money = (k) => CUR.sym + full(k).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const exact = (k) => Math.round((Number(k) || 0) * 1e5) / 1e5;
 function matchInvoiceToRep(inv, reps, employees) {
@@ -825,7 +827,7 @@ function QuotasView({ reps, timeframe, onUpdateQuota, onSelectRep, onAddRep, dar
     e.stopPropagation();
     const num = parseFloat(draftVal);
     if (!isNaN(num) && num > 0) {
-      onUpdateQuota(repId, num / 1e3);
+      onUpdateQuota(repId, fromInput(num));
     }
     setEditingId(null);
   };
@@ -927,7 +929,7 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
       meetings: p.meetings != null ? String(p.meetings) : "",
       notes: p.notes || ""
     });
-  }, [targetRep ? targetRep.id : "", periodKey, savedPlan ? savedPlan.updatedAt : ""]);
+  }, [targetRep ? targetRep.id : "", periodKey, savedPlan ? savedPlan.updatedAt : "", CUR.code, CUR.rate]);
   const card = `rounded-2xl border ${dark ? "bg-[#181919] border-zinc-800 text-zinc-100" : "bg-white border-[#E6E8E5] text-[#141514]"}`;
   const inputCls = `w-full h-10 px-3 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[#8BE0B0]/50 ${dark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-[#FAFBF9] border-[#E5E7E4]"}`;
   const muted = dark ? "text-zinc-400" : "text-zinc-500";
@@ -973,12 +975,12 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
     meetings: targetRep.demos || 0
   };
   const num = (v) => Math.max(0, parseFloat(v) || 0);
-  const draftRevenue = num(draft.revenueK) / 1e3;
+  const draftRevenue = fromInput(num(draft.revenueK));
   const save = () => {
     onSavePlan(targetRep.id, period, {
       revenueK: draftRevenue,
       deals: Math.round(num(draft.deals)),
-      pipelineK: num(draft.pipelineK) / 1e3,
+      pipelineK: fromInput(num(draft.pipelineK)),
       meetings: Math.round(num(draft.meetings)),
       notes: draft.notes.trim()
     });
@@ -1795,8 +1797,25 @@ function App() {
   const [empState, setEmpState] = useState("loading");
   const [invoices, setInvoices] = useState([]);
   const [baseCurrency, setBaseCurrency] = useState("KES");
-  CUR.code = baseCurrency;
-  CUR.sym = currencySymbol(baseCurrency);
+  const [curData, setCurData] = useState({ rates: {}, list: [] });
+  const [viewPick, setViewPick] = useState(() => {
+    try {
+      return localStorage.getItem(VIEW_CUR_KEY) || "";
+    } catch (e) {
+      return "";
+    }
+  });
+  CUR.code = curData.list.includes(viewPick) ? viewPick : baseCurrency;
+  CUR.rate = CUR.code === baseCurrency ? 1 : curData.rates[CUR.code] || 1;
+  CUR.sym = currencySymbol(CUR.code);
+  const pickCurrency = (code) => {
+    const next = code === baseCurrency ? "" : code;
+    try {
+      localStorage.setItem(VIEW_CUR_KEY, next);
+    } catch (e) {
+    }
+    setViewPick(next);
+  };
   const loadEmployees = () => {
     const sync = window.AcxTeamSync;
     if (!sync || typeof sync.employees !== "function") {
@@ -1809,7 +1828,10 @@ function App() {
       setEmpState("ok");
     }).catch(() => setEmpState("error"));
     if (typeof sync.currency === "function") {
-      sync.currency().then((c) => setBaseCurrency(c.base)).catch(() => {
+      sync.currency().then((c) => {
+        setBaseCurrency(c.base);
+        setCurData({ rates: c.rates || {}, list: c.list || [] });
+      }).catch(() => {
       });
     }
     if (typeof sync.invoices === "function") {
@@ -2118,8 +2140,8 @@ function App() {
         avatarBg: AVATAR_GRADIENTS[appState.reps.length % AVATAR_GRADIENTS.length],
         role: fSecondary.trim() || "Account Executive",
         region: fRegionOrCategory || "East",
-        quotaK: Math.max(1, parseFloat(fQuotaOrValue) / 1e3 || 500),
-        closedWonK: Math.max(0, (parseFloat(fClosedWon) || 0) / 1e3),
+        quotaK: Math.max(1, fromInput(parseFloat(fQuotaOrValue)) || 500),
+        closedWonK: Math.max(0, fromInput(parseFloat(fClosedWon))),
         wonCount: Math.max(0, parseInt(fWonCount, 10) || 0),
         winRate: Math.min(100, Math.max(0, parseInt(fWinRate, 10) || 0)),
         calls: 0,
@@ -2146,7 +2168,7 @@ function App() {
       setActiveNav("Team Performance");
       showToast(`Added ${newRep.name} to Acacia`);
     } else if (createModalType === "New Deal") {
-      const valK = Math.max(0, (parseFloat(fQuotaOrValue) || 0) / 1e3);
+      const valK = Math.max(0, fromInput(parseFloat(fQuotaOrValue)));
       const stage = fStageOrStatus || "Discovery";
       const newDeal = {
         id: `d-${Date.now()}`,
@@ -2200,7 +2222,7 @@ function App() {
         name: fName.trim(),
         industry: fSecondary.trim() || "Technology",
         tier: fRegionOrCategory || "Enterprise",
-        arrK: Math.max(0, (parseFloat(fQuotaOrValue) || 0) / 1e3),
+        arrK: Math.max(0, fromInput(parseFloat(fQuotaOrValue))),
         health: Math.min(100, Math.max(1, parseInt(fWinRate, 10) || 90)),
         ownerId: fOwnerId || ((_c = appState.reps[0]) == null ? void 0 : _c.id) || ""
       };
@@ -2249,7 +2271,7 @@ function App() {
         segment: fRegionOrCategory || "Outbound",
         status: fStageOrStatus || "Active",
         enrolled: Math.max(0, parseInt(fQuotaOrValue, 10) || 0),
-        openRate: Math.min(100, Math.max(0, (parseFloat(fClosedWon) || 0) / 1e3)),
+        openRate: Math.min(100, Math.max(0, parseFloat(fClosedWon) || 0)),
         replyRate: Math.min(100, Math.max(0, parseFloat(fWinRate) || 0)),
         meetings: Math.max(0, parseInt(fWonCount, 10) || 0)
       };
@@ -2334,7 +2356,7 @@ function App() {
       }
     }));
     return [...repItems, ...dealItems, ...moduleItems].slice(0, 9);
-  }, [commandQuery, computedReps, appState.deals]);
+  }, [commandQuery, computedReps, appState.deals, CUR.code, CUR.rate]);
   const moduleMeta = {
     "Overview": { section: "Workspace", title: "Executive Overview", leaf: "Command Center" },
     "Notifications": { section: "Workspace", title: "Notifications", leaf: `${unreadCount} Unread` },
@@ -2476,6 +2498,16 @@ function App() {
         /* @__PURE__ */ React.createElement(Icons.More, { className: "w-3.5 h-3.5 text-zinc-400 shrink-0" })
       ))
     ), /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0 lg:h-[calc(100vh-32px)] flex flex-col lg:overflow-y-auto pr-0.5" }, /* @__PURE__ */ React.createElement("header", { className: "flex flex-wrap items-center justify-between gap-3 pb-4 shrink-0" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-1.5 text-xs" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.section), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.title), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: `font-semibold ${dark ? "text-white" : "text-[#141514]"}` }, moduleMeta.leaf)), /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement(
+      "select",
+      {
+        value: CUR.code,
+        onChange: (e) => pickCurrency(e.target.value),
+        "aria-label": "Currency",
+        title: CUR.code === baseCurrency ? "Books default currency" : `1 ${CUR.code} = ${+CUR.rate.toFixed(6)} ${baseCurrency} (Books rate)`,
+        className: `px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer outline-none ${dark ? "bg-[#181919] border-zinc-800 text-zinc-200" : "bg-white border-[#E5E7E4] text-[#141514]"}`
+      },
+      (curData.list.length ? curData.list : [baseCurrency]).map((c) => /* @__PURE__ */ React.createElement("option", { key: c, value: c }, c))
+    ), /* @__PURE__ */ React.createElement(
       "select",
       {
         value: periodKey,

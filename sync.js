@@ -12,6 +12,8 @@
   var CLOUD_KEY = "team_perf_state";          // key used in company_state
   var USER_KEY = "acacia_team_user";          // signed-in user (this device)
   var COMPANY_MARK = "acacia_team_company";   // which company the local data belongs to
+  var FORGET_KEY = "acacia_team_forget";      // set when "Remember me" was unticked
+  var LIVE_COOKIE = "acacia_team_live=1";     // browser drops it when it closes
   var SESS_KEY = "acx_sessions";              // session tokens, same format as Books
   var UPDATED_KEY = "acacia_team_updated_at"; // last cloud version this device has seen
   var POLL_MS = 20000;
@@ -109,7 +111,7 @@
     m.className = "fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50";
     m.setAttribute("style", "z-index:50");
     m.innerHTML =
-      '<style>#loginModal{padding:16px;overflow:auto}#loginModal *{box-sizing:border-box}.al-card{position:relative;display:flex;width:100%;max-width:820px;min-height:420px;margin:auto;background:#fff;color:#111827;border-radius:16px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:Cambria,\'Noto Serif\',Georgia,serif;text-align:left}.al-side{position:relative;overflow:hidden;flex:0 0 47%;background:#2563eb;color:#fff;padding:44px 32px}.al-side>*{position:relative;z-index:1}.al-side:before,.al-side:after{content:"";position:absolute;border-radius:50%;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.5),rgba(255,255,255,.1) 45%,rgba(30,64,175,.35))}.al-side:before{width:230px;height:230px;left:-90px;bottom:-110px}.al-side:after{width:170px;height:170px;right:-30px;bottom:30px}.al-brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}.al-brand img{width:28px;height:28px;border-radius:6px;background:#fff}.al-side h3{font:700 30px/1.2 Cambria,\'Noto Serif\',Georgia,serif;margin:64px 0 12px}.al-side strong{display:block;font-size:14px;margin-bottom:10px}.al-side p{font-size:12px;line-height:1.8;max-width:260px;margin:0;opacity:.9}.al-main{flex:1;min-width:0;padding:52px 36px 32px}.al-main h2{font:700 14px/1.4 Cambria,\'Noto Serif\',Georgia,serif;margin:0 0 16px;color:#111827}.al-main input{display:block;width:100%;height:38px;margin:0 0 12px;padding:0 9px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;color:#111827;font:14px Cambria,\'Noto Serif\',Georgia,serif}.al-main input:focus{outline:2px solid #2563eb;outline-offset:-1px}.al-btn{display:block;width:100%;height:36px;margin:0 0 12px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:14px Cambria,\'Noto Serif\',Georgia,serif;cursor:pointer}.al-btn:hover{background:#1d4ed8}.al-btn:disabled{opacity:.7;cursor:default}.al-main a{color:#1e40af;font-size:14px;text-decoration:none}.al-main a:hover{text-decoration:underline}.al-links{display:flex;flex-direction:row-reverse;justify-content:space-between;margin:0}#loginErr{color:#dc2626;font-size:13px;margin:0 0 8px}#loginErr:empty{display:none}#resetForm p{font-size:14px;margin:0 0 12px}#loginClose{position:absolute;top:10px;right:12px;border:0;background:none;color:#9ca3af;font-size:26px;line-height:1;cursor:pointer}@media (max-width:640px){.al-card{flex-direction:column;max-width:400px;min-height:0}.al-side{flex:none;padding:20px 24px}.al-side h3{margin:16px 0 4px;font-size:24px}.al-side strong{margin:0}.al-side p{display:none}.al-side:before,.al-side:after{display:none}.al-main{padding:24px}#loginClose{color:#fff}}</style>' +
+      '<style>#loginModal{padding:16px;overflow:auto}#loginModal *{box-sizing:border-box}.al-card{position:relative;display:flex;width:100%;max-width:820px;min-height:420px;margin:auto;background:#fff;color:#111827;border-radius:16px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:Cambria,\'Noto Serif\',Georgia,serif;text-align:left}.al-side{position:relative;overflow:hidden;flex:0 0 47%;background:#2563eb;color:#fff;padding:44px 32px}.al-side>*{position:relative;z-index:1}.al-side:before,.al-side:after{content:"";position:absolute;border-radius:50%;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.5),rgba(255,255,255,.1) 45%,rgba(30,64,175,.35))}.al-side:before{width:230px;height:230px;left:-90px;bottom:-110px}.al-side:after{width:170px;height:170px;right:-30px;bottom:30px}.al-brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}.al-brand img{width:28px;height:28px;border-radius:6px;background:#fff}.al-side h3{font:700 30px/1.2 Cambria,\'Noto Serif\',Georgia,serif;margin:64px 0 12px}.al-side strong{display:block;font-size:14px;margin-bottom:10px}.al-side p{font-size:12px;line-height:1.8;max-width:260px;margin:0;opacity:.9}.al-main{flex:1;min-width:0;padding:52px 36px 32px}.al-main h2{font:700 14px/1.4 Cambria,\'Noto Serif\',Georgia,serif;margin:0 0 16px;color:#111827}.al-main input{display:block;width:100%;height:38px;margin:0 0 12px;padding:0 9px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;color:#111827;font:14px Cambria,\'Noto Serif\',Georgia,serif}.al-main input:focus{outline:2px solid #2563eb;outline-offset:-1px}.al-main .al-remember{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:12px;cursor:pointer}.al-main .al-remember input{width:16px;height:16px;margin:0;accent-color:#2563eb}.al-btn{display:block;width:100%;height:36px;margin:0 0 12px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:14px Cambria,\'Noto Serif\',Georgia,serif;cursor:pointer}.al-btn:hover{background:#1d4ed8}.al-btn:disabled{opacity:.7;cursor:default}.al-main a{color:#1e40af;font-size:14px;text-decoration:none}.al-main a:hover{text-decoration:underline}.al-links{display:flex;flex-direction:row-reverse;justify-content:space-between;margin:0}#loginErr{color:#dc2626;font-size:13px;margin:0 0 8px}#loginErr:empty{display:none}#resetForm p{font-size:14px;margin:0 0 12px}#loginClose{position:absolute;top:10px;right:12px;border:0;background:none;color:#9ca3af;font-size:26px;line-height:1;cursor:pointer}@media (max-width:640px){.al-card{flex-direction:column;max-width:400px;min-height:0}.al-side{flex:none;padding:20px 24px}.al-side h3{margin:16px 0 4px;font-size:24px}.al-side strong{margin:0}.al-side p{display:none}.al-side:before,.al-side:after{display:none}.al-main{padding:24px}#loginClose{color:#fff}}</style>' +
       '<div class="al-card" role="dialog" aria-modal="true" aria-labelledby="loginTitle">' +
       '<div class="al-side">' +
       '<div class="al-brand"><img src="apple-touch-icon.png" alt=""><span>Acacia Team</span></div>' +
@@ -123,6 +125,7 @@
       '<input autocomplete="email" id="loginEmail" placeholder="Email" aria-label="Email" type="email">' +
       '<input autocomplete="organization" id="loginCompanyId" placeholder="Company Name" aria-label="Company Name">' +
       '<input autocomplete="current-password" id="loginPass" placeholder="Password" aria-label="Password" type="password">' +
+      '<label class="al-remember"><input type="checkbox" id="loginRemember" checked> Remember me</label>' +
       '<p id="loginErr" role="alert"></p>' +
       '<button type="button" id="loginGo" class="al-btn">Login</button>' +
       '<p class="al-links"><a href="#" id="loginCreateLink" style="display:none">Create account</a><a href="#" id="loginForgot" style="margin-right:auto">Forgot Password?</a></p>' +
@@ -194,6 +197,9 @@
     var res = await login(company, email, pass);
     go.disabled = false; go.textContent = "Login";
     if (!res.ok) { err.textContent = res.error; return; }
+    // unticked "Remember me": the sign-in lasts only until the browser is closed
+    if ($("loginRemember").checked) lsDel(FORGET_KEY);
+    else { lsSet(FORGET_KEY, "1"); document.cookie = LIVE_COOKIE + "; path=/; SameSite=Lax"; }
     $("loginPass").value = "";
     W.closeLogin();
     W.acaciaHideLanding();
@@ -292,9 +298,9 @@
   function normCur(c) { c = String(c || "KES").replace(/^"|"$/g, "").trim().toUpperCase(); return (c === "KSH" || c === "KSHS" || !c) ? "KES" : c; }
 
   async function fetchCurrency() {
-    if (!user) return { base: "KES", rates: { KES: 1 } };
+    if (!user) return { base: "KES", rates: { KES: 1 }, list: ["KES"] };
     var r = await fetch(BASE + "company_state?company_id=eq." + encodeURIComponent(user.companyId) +
-      "&key=in.(appBaseCurrency,orgInfo,exchangeRates)&select=key,value", { headers: headers() });
+      "&key=in.(appBaseCurrency,orgInfo,exchangeRates,acxExtraCurrencies)&select=key,value", { headers: headers() });
     if (authFailed(r)) throw { auth: true };
     if (!r.ok) throw new Error("HTTP " + r.status);
     var rows = await r.json(), got = {};
@@ -302,16 +308,24 @@
     var org = got.orgInfo && typeof got.orgInfo === "object" && !Array.isArray(got.orgInfo) ? got.orgInfo : {};
     var base = normCur(got.appBaseCurrency || org.baseCurrency || "KES");
     var stored = got.exchangeRates && typeof got.exchangeRates === "object" && !Array.isArray(got.exchangeRates) ? got.exchangeRates : {};
-    var rates = {};
-    Object.keys(DEFAULT_RATES).forEach(function (k) { rates[k] = DEFAULT_RATES[k]; });
+    // Books keeps each rate as "1 unit of that currency = this many units of the base currency"
+    var all = {}, rates = {};
+    Object.keys(DEFAULT_RATES).forEach(function (k) { all[k] = DEFAULT_RATES[k]; });
+    all.KES = 1;
+    var perBase = all[base] || 1;
+    Object.keys(all).forEach(function (k) { rates[k] = all[k] / perBase; });   // only until Books has its own rate
     Object.keys(stored).forEach(function (k) { var v = Number(stored[k]); if (v > 0 && isFinite(v)) rates[normCur(k)] = v; });
-    rates.KES = 1;
-    return { base: base, rates: rates };
+    rates[base] = 1;
+    // the same currencies Books offers: base, KES, the main four and any the company added
+    var list = [base, "KES", "USD", "EUR", "GBP", "CNY"];
+    (Array.isArray(got.acxExtraCurrencies) ? got.acxExtraCurrencies : []).forEach(function (c) { if (c && c.code) list.push(normCur(c.code)); });
+    list = list.filter(function (c, i) { return list.indexOf(c) === i && rates[c] > 0; });
+    return { base: base, rates: rates, list: list };
   }
 
   // Invoices saved in Acacia Books (company_state key "invoices"), already converted to the Books default currency
-  // the way Books does it: an invoice in the base currency is taken as is; any other currency goes through KES
-  // (the invoice's own exchange rate) and then into the base currency.
+  // the way Books does it: an invoice in the base currency is taken as is; any other currency is multiplied by
+  // the invoice's own exchange rate, or by the current Books rate when it has none.
   async function fetchInvoices() {
     if (!user) return [];
     var cur = await fetchCurrency();
@@ -326,9 +340,7 @@
     var num = function (x) { var f = parseFloat(x); return isFinite(f) ? f : 0; };
     var toBase = function (total, code, exRate) {
       if (code === cur.base) return total;
-      var kes = code === "KES" ? total : total * (exRate || cur.rates[code] || 1);
-      var rb = cur.rates[cur.base];
-      return rb ? kes / rb : kes;
+      return total * (exRate > 0 && exRate !== 1 ? exRate : (cur.rates[code] || 1));
     };
     var out = [];
     v.forEach(function (inv) {
@@ -500,6 +512,9 @@
       W.AcxTeamSync = undefined;
       mountWhenReady();
       return;
+    }
+    if (lsGet(FORGET_KEY) && document.cookie.indexOf(LIVE_COOKIE) < 0) {
+      lsDel(FORGET_KEY); lsDel(USER_KEY); lsDel(SESS_KEY); lsDel("loggedInUser");
     }
     var saved = null;
     try { saved = JSON.parse(lsGet(USER_KEY) || "null"); } catch (e) {}
