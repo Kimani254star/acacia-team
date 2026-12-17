@@ -83,6 +83,10 @@
       }
       return !!due && due < toISODate(new Date());
     }
+    // amounts are stored in thousands; always display them in full (12,500 not 12.5k)
+    function fmtK(k) {
+      return fmtNum(Math.round((Number(k) || 0) * 1000), 0);
+    }
     // One company per Books customer. A company already added by hand (same name) keeps its own details and gets the invoice totals.
     function mergeCompaniesWithInvoices(companies, invoices) {
       const byName = {};
@@ -117,7 +121,7 @@
           industry: 'Customer from Acacia Books',
           tier: totalK >= 1000 ? 'Enterprise' : totalK >= 250 ? 'Mid-Market' : 'Growth',
           health: collected,
-          arrK: Math.round(totalK),
+          arrK: totalK,
           ownerId: null,
           fromBooks: true,
           invoiceList: h.list,
@@ -886,7 +890,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   {second.name}
                 </div>
                 <div className="text-[11.5px] mt-0.5 tabular-nums text-zinc-500">
-                  {CUR.sym}{second.closedWonK}k · {second.attainment}%
+                  {CUR.sym}{fmtK(second.closedWonK)} · {second.attainment}%
                 </div>
                 <div className={`w-full h-28 sm:h-36 lg:h-40 mt-3.5 rounded-xl transition-colors ${dark ? 'bg-zinc-900 border border-zinc-800 group-hover:bg-zinc-800' : 'bg-[#141514] group-hover:bg-[#232523]'}`} />
               </button>
@@ -917,7 +921,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   {first.name}
                 </div>
                 <div className={`text-[11.5px] mt-0.5 tabular-nums font-medium ${dark ? 'text-emerald-300' : 'text-zinc-600'}`}>
-                  {CUR.sym}{first.closedWonK}k · {first.attainment}%
+                  {CUR.sym}{fmtK(first.closedWonK)} · {first.attainment}%
                 </div>
                 <div className="w-full h-36 sm:h-48 lg:h-52 mt-3.5 rounded-xl bg-[#8BE0B0] group-hover:bg-[#7AD5A2] transition-colors" />
               </button>
@@ -950,7 +954,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   {third.name}
                 </div>
                 <div className="text-[11.5px] mt-0.5 tabular-nums text-zinc-500">
-                  {CUR.sym}{third.closedWonK}k · {third.attainment}%
+                  {CUR.sym}{fmtK(third.closedWonK)} · {third.attainment}%
                 </div>
                 <div className={`w-full h-24 sm:h-32 lg:h-36 mt-3.5 rounded-xl transition-colors ${dark ? 'bg-zinc-800/90 group-hover:bg-zinc-700' : 'bg-[#E5E7E6] group-hover:bg-[#DCE0DE]'}`} />
               </button>
@@ -1035,7 +1039,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                       {rep.attainment}%
                     </span>
                     <span className={`text-[13px] font-semibold tabular-nums w-14 text-right ${dark ? 'text-white' : 'text-[#141514]'}`}>
-                      {CUR.sym}{rep.closedWonK}k
+                      {CUR.sym}{fmtK(rep.closedWonK)}
                     </span>
                   </div>
                 </button>
@@ -1149,7 +1153,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                             </div>
                           ) : (
                             !canEditRep(rep) ? (
-                              <span className="px-2 py-0.5" title="Only this person or an admin can change this target">{CUR.sym}{rep.quotaK}k</span>
+                              <span className="px-2 py-0.5" title="Only this person or an admin can change this target">{CUR.sym}{fmtK(rep.quotaK)}</span>
                             ) : (
                             <button
                               type="button"
@@ -1157,14 +1161,14 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                               title="Click to edit quota target"
                               className={`px-2 py-0.5 rounded hover:underline decoration-dashed underline-offset-4 cursor-pointer ${dark ? 'hover:bg-zinc-800' : 'hover:bg-zinc-100'}`}
                             >
-                              {CUR.sym}{rep.quotaK}k
+                              {CUR.sym}{fmtK(rep.quotaK)}
                             </button>
                             )
                           )}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-semibold">{CUR.sym}{rep.closedWonK}k</td>
+                        <td className="py-3 px-3 text-right tabular-nums font-semibold">{CUR.sym}{fmtK(rep.closedWonK)}</td>
                         <td className={`py-3 px-3 text-right tabular-nums font-medium ${gap >= 0 ? 'text-[#2B875E]' : 'text-amber-600'}`}>
-                          {gap >= 0 ? `+${CUR.sym}${gap}k` : `-${CUR.sym}${Math.abs(gap)}k`}
+                          {gap >= 0 ? `+${CUR.sym}${fmtK(gap)}` : `-${CUR.sym}${fmtK(Math.abs(gap))}`}
                         </td>
                         <td className="py-3 pl-4">
                           <div className="flex items-center gap-2.5">
@@ -1414,7 +1418,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                     placeholder="0"
                   />
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {f.id === 'revenueK' && draftRevenue > 0 ? `≈ ${CUR.sym}${Math.round((draftRevenue / 3) * 10) / 10}k per month · ` : ''}
+                    {f.id === 'revenueK' && draftRevenue > 0 ? `≈ ${CUR.sym}${fmtK(draftRevenue / 3)} per month · ` : ''}
                     {f.hint}
                   </div>
                 </div>
@@ -1464,7 +1468,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                         <div className="flex items-center justify-between text-xs mb-1.5">
                           <span className="font-semibold">{f.label}</span>
                           <span className={`tabular-nums ${muted}`}>
-                            {f.unit === '$k' ? `${CUR.sym}${val}k` : val} of {target > 0 ? (f.unit === '$k' ? `${CUR.sym}${target}k` : target) : 'no target'}
+                            {f.unit === '$k' ? `${CUR.sym}${fmtK(val)}` : val} of {target > 0 ? (f.unit === '$k' ? `${CUR.sym}${fmtK(target)}` : target) : 'no target'}
                             {target > 0 ? ` · ${pct}%` : ''}
                           </span>
                         </div>
@@ -1507,9 +1511,9 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                         className={`border-b last:border-0 ${dark ? 'border-zinc-800' : 'border-[#F1F3F0]'} ${isManager || !me ? 'cursor-pointer' : ''} ${r.id === targetRep.id ? (dark ? 'bg-zinc-900/60' : 'bg-[#F7F9F6]') : ''}`}
                       >
                         <td className="py-2.5 pr-3 font-medium">{r.name}</td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `${CUR.sym}${p.revenueK}k` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `${CUR.sym}${fmtK(p.revenueK)}` : '—'}</td>
                         <td className="py-2.5 px-3 text-right tabular-nums">{p ? p.deals : '—'}</td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `${CUR.sym}${p.pipelineK}k` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">{p ? `${CUR.sym}${fmtK(p.pipelineK)}` : '—'}</td>
                         <td className="py-2.5 px-3 text-right tabular-nums">{p ? p.meetings : '—'}</td>
                         <td className="py-2.5 pl-3 text-right">
                           <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${p ? 'bg-[#8BE0B0]/25 text-[#2B875E]' : dark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-100 text-zinc-500'}`}>
@@ -1606,7 +1610,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                         <div className="text-xs leading-relaxed flex-1">
                           <span className="font-semibold">{owner?.name || 'Unassigned'}</span>{' '}
                           <span className="text-zinc-400">updated</span>{' '}
-                          <span className="font-semibold">{deal.company} ({CUR.sym}{deal.valueK}k)</span>
+                          <span className="font-semibold">{deal.company} ({CUR.sym}{fmtK(deal.valueK)})</span>
                           <div className="flex items-center justify-between mt-2">
                             <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]">
                               {deal.stage}
@@ -1671,9 +1675,9 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
         <div className="flex-1 flex flex-col gap-5 animate-fade-up">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {[
-              { label: 'Total ARR & Bookings', value: `${CUR.sym}${totalArrK}k`, delta: `${closedWonDeals.length} won deals` },
-              { label: 'Open Pipeline', value: `${CUR.sym}${openPipelineK}k`, delta: `${openDeals.length} active opps` },
-              { label: 'Pipeline Coverage', value: `${coverage}x`, delta: totalQuotaK > 0 ? `vs ${CUR.sym}${totalQuotaK}k quota` : 'Add quota targets' },
+              { label: 'Total ARR & Bookings', value: `${CUR.sym}${fmtK(totalArrK)}`, delta: `${closedWonDeals.length} won deals` },
+              { label: 'Open Pipeline', value: `${CUR.sym}${fmtK(openPipelineK)}`, delta: `${openDeals.length} active opps` },
+              { label: 'Pipeline Coverage', value: `${coverage}x`, delta: totalQuotaK > 0 ? `vs ${CUR.sym}${fmtK(totalQuotaK)} quota` : 'Add quota targets' },
               { label: 'Account Executives', value: `${reps.length}`, delta: `${companies.length} active accounts` },
             ].map((kpi) => (
               <div key={kpi.label} className={`rounded-2xl border p-5 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
@@ -1710,7 +1714,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   <div key={item.stage}>
                     <div className="flex items-center justify-between text-xs mb-1">
                       <span className="font-semibold">{item.stage} <span className="text-zinc-400 font-normal">({item.count})</span></span>
-                      <span className="font-bold tabular-nums">{CUR.sym}{item.totalK}k</span>
+                      <span className="font-bold tabular-nums">{CUR.sym}{fmtK(item.totalK)}</span>
                     </div>
                     <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-[#EEF0EF]'}`}>
                       <div
@@ -1776,7 +1780,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                           <div className="text-[11px] text-zinc-400 truncate">{d.title}</div>
                         </div>
                         <span className="text-xs font-bold text-[#2B875E] bg-[#EAF8F1] px-2.5 py-0.5 rounded-full tabular-nums">
-                          {CUR.sym}{d.valueK}k
+                          {CUR.sym}{fmtK(d.valueK)}
                         </span>
                       </div>
                     ))}
@@ -2122,7 +2126,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   <div className="mt-4 pt-3 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between">
                     <div>
                       <div className="text-[10.5px] text-zinc-400">{co.fromBooks && co.industry === 'Customer from Acacia Books' ? 'Total invoiced' : 'Annual Recurring Rev'}</div>
-                      <div className="text-xs font-bold tabular-nums">{CUR.sym}{co.arrK}k{co.fromBooks && co.industry === 'Customer from Acacia Books' ? '' : ' ARR'}</div>
+                      <div className="text-xs font-bold tabular-nums">{CUR.sym}{fmtK(co.arrK)}{co.fromBooks && co.industry === 'Customer from Acacia Books' ? '' : ' ARR'}</div>
                     </div>
                     {owner && (
                       <Avatar name={owner.name} initials={owner.initials} sizeClass="w-7 h-7 text-[10px]" />
@@ -2163,7 +2167,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
             <div className="text-xs text-zinc-400">
               Total pipeline value:{' '}
               <span className={`font-bold ${dark ? 'text-white' : 'text-[#141514]'}`}>
-                {CUR.sym}{Math.round(deals.reduce((sum, d) => sum + d.valueK, 0) + openInvoiceK)}k
+                {CUR.sym}{fmtK(deals.reduce((sum, d) => sum + d.valueK, 0) + openInvoiceK)}
               </span>{' '}
               across {deals.length} deal{deals.length === 1 ? '' : 's'}
               {invoices.length > 0 && ` + ${invoices.length} Books invoice${invoices.length === 1 ? '' : 's'} (${openInvoices.length} awaiting payment)`}
@@ -2182,7 +2186,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
             {stages.map((stage, stageIdx) => {
               const stageDeals = deals.filter((d) => d.stage === stage);
               const stageInvoices = invoices.filter((i) => invoiceStage(i) === stage);
-              const stageTotal = Math.round(
+              const stageTotal = (
                 stageDeals.reduce((sum, d) => sum + d.valueK, 0) +
                   stageInvoices.reduce((sum, i) => sum + (stage === 'Closed Won' ? i.total : i.balance) / 1000, 0)
               );
@@ -2200,7 +2204,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                       <span className="text-xs font-bold">{stage}</span>
                       <span className="text-[11px] text-zinc-400">({stageDeals.length + stageInvoices.length})</span>
                     </div>
-                    <span className="text-xs font-bold tabular-nums">{CUR.sym}{stageTotal}k</span>
+                    <span className="text-xs font-bold tabular-nums">{CUR.sym}{fmtK(stageTotal)}</span>
                   </div>
 
                   <div className="space-y-2.5 flex-1 overflow-y-auto">
@@ -2260,7 +2264,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                           <div className="flex items-start justify-between gap-2">
                             <span className="text-xs font-bold leading-snug">{deal.company}</span>
                             <span className="text-xs font-bold tabular-nums text-[#2B875E] shrink-0">
-                              {CUR.sym}{deal.valueK}k
+                              {CUR.sym}{fmtK(deal.valueK)}
                             </span>
                           </div>
                           <div className="text-[11px] text-zinc-400 mt-0.5">{deal.title}</div>
@@ -2352,8 +2356,8 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
         <div className="flex-1 flex flex-col gap-5 animate-fade-up">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
-              { label: 'Total Closed Bookings', value: `${CUR.sym}${totalBookingsK}k`, sub: `${totalWonCount} closed-won deals` },
-              { label: 'Average Deal Size (ACV)', value: `${CUR.sym}${avgAcvK}k`, sub: 'Computed from closed wins' },
+              { label: 'Total Closed Bookings', value: `${CUR.sym}${fmtK(totalBookingsK)}`, sub: `${totalWonCount} closed-won deals` },
+              { label: 'Average Deal Size (ACV)', value: `${CUR.sym}${fmtK(avgAcvK)}`, sub: 'Computed from closed wins' },
               { label: 'Blended Team Win Rate', value: `${blendedWinRate}%`, sub: `Across ${reps.length} Account Executives` },
             ].map((m) => (
               <div key={m.label} className={`rounded-2xl border p-5 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
@@ -2376,7 +2380,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                     <div key={r.region}>
                       <div className="flex items-center justify-between text-xs mb-1.5">
                         <span className="font-semibold">{r.region} Territory</span>
-                        <span className="text-zinc-400 tabular-nums">{CUR.sym}{r.bookingsK}k · <strong className={dark ? 'text-white' : 'text-[#141514]'}>{r.winRate}%</strong> win rate</span>
+                        <span className="text-zinc-400 tabular-nums">{CUR.sym}{fmtK(r.bookingsK)} · <strong className={dark ? 'text-white' : 'text-[#141514]'}>{r.winRate}%</strong> win rate</span>
                       </div>
                       <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-[#EEF0EF]'}`}>
                         <div className="h-full rounded-full bg-[#8BE0B0]" style={{ width: `${Math.min(100, r.winRate * 2)}%` }} />
@@ -2403,7 +2407,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                           <div className="text-xs font-semibold">{st}</div>
                           <div className="text-[11px] text-zinc-400">{stDeals.length} opportunities</div>
                         </div>
-                        <span className="text-sm font-bold tabular-nums">{CUR.sym}{sumK}k</span>
+                        <span className="text-sm font-bold tabular-nums">{CUR.sym}{fmtK(sumK)}</span>
                       </div>
                     );
                   })}
@@ -2534,14 +2538,14 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
           id: 'rep-pipeline',
           title: 'Active Deals Pipeline Audit',
           category: 'Pipeline Hygiene',
-          rows: `${deals.length} Deals · ${CUR.sym}${deals.reduce((s, d) => s + d.valueK, 0)}k Total`,
+          rows: `${deals.length} Deals · ${CUR.sym}${fmtK(deals.reduce((s, d) => s + d.valueK, 0))} Total`,
           summary: 'Exports all active opportunities across Discovery, Qualification, Proposal, Negotiation, and Closed Won.',
         },
         {
           id: 'rep-accounts',
           title: 'Account Portfolio & ARR Ledger',
           category: 'Executive',
-          rows: `${companies.length} Companies · ${CUR.sym}${companies.reduce((s, c) => s + (c.arrK || 0), 0)}k ARR`,
+          rows: `${companies.length} Companies · ${CUR.sym}${fmtK(companies.reduce((s, c) => s + (c.arrK || 0), 0))} ARR`,
           summary: 'Summarizes active customer accounts, industry segments, health scores, and annual recurring revenue.',
         },
       ];
@@ -3047,7 +3051,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   <div className="grid grid-cols-2 gap-3 my-5">
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Closed Won</div>
-                      <div className="text-lg font-bold tabular-nums mt-0.5">{CUR.sym}{rep.closedWonK}k</div>
+                      <div className="text-lg font-bold tabular-nums mt-0.5">{CUR.sym}{fmtK(rep.closedWonK)}</div>
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Quota Attainment</div>
@@ -3055,7 +3059,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Assigned Quota</div>
-                      <div className="text-base font-semibold tabular-nums mt-0.5">{CUR.sym}{rep.quotaK}k</div>
+                      <div className="text-base font-semibold tabular-nums mt-0.5">{CUR.sym}{fmtK(rep.quotaK)}</div>
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Win Rate · Won</div>
@@ -3075,7 +3079,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                               <div className="text-xs font-semibold">{deal.company}</div>
                               <div className="text-[11px] text-zinc-400 mt-0.5">{deal.title} · {deal.stage}</div>
                             </div>
-                            <span className="text-xs font-bold tabular-nums text-[#2B875E] bg-[#EAF8F1] px-2.5 py-1 rounded-full">{CUR.sym}{deal.valueK}k</span>
+                            <span className="text-xs font-bold tabular-nums text-[#2B875E] bg-[#EAF8F1] px-2.5 py-1 rounded-full">{CUR.sym}{fmtK(deal.valueK)}</span>
                           </div>
                         ))}
                       </div>
@@ -3136,7 +3140,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                   <div className="grid grid-cols-2 gap-3 my-5">
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Current ARR</div>
-                      <div className="text-lg font-bold mt-0.5">{CUR.sym}{company.arrK}k</div>
+                      <div className="text-lg font-bold mt-0.5">{CUR.sym}{fmtK(company.arrK)}</div>
                     </div>
                     <div className={`p-3.5 rounded-xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
                       <div className="text-[11px] text-zinc-400">Account Health</div>
@@ -3447,7 +3451,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
               id: `n-${Date.now()}`,
               category: 'Quotas',
               title: `${rep.name} planned ${period.label} targets`,
-              desc: `${CUR.sym}${plan.revenueK}k revenue · ${plan.deals} deals · ${CUR.sym}${plan.pipelineK}k new pipeline`,
+              desc: `${CUR.sym}${fmtK(plan.revenueK)} revenue · ${plan.deals} deals · ${CUR.sym}${fmtK(plan.pipelineK)} new pipeline`,
               time: 'Just now',
               unread: true,
               repId,
@@ -3553,7 +3557,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
             const baseQuarterQuotaK = rep.quotaK || 100;
 
             const fromInvoices = invoiceSales.byRep[rep.id] || { k: 0, count: 0 };
-            const closedWonK = Math.round(baseQuarterWonK * timeframeFactor + fromInvoices.k);
+            const closedWonK = baseQuarterWonK * timeframeFactor + fromInvoices.k;
             const quotaK = Math.max(1, Math.round(baseQuarterQuotaK * timeframeFactor));
             const wonCount =
               Math.max(pipelineWonCount, Math.round((rep.wonCount || 0) * timeframeFactor)) + fromInvoices.count;
@@ -3653,7 +3657,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                 id: `n-${Date.now()}`,
                 category: 'Quotas',
                 title: `Added ${newRep.name} (${newRep.region})`,
-                desc: `Assigned ${CUR.sym}${newRep.quotaK}k quarterly quota target.`,
+                desc: `Assigned ${CUR.sym}${fmtK(newRep.quotaK)} quarterly quota target.`,
                 time: 'Just now',
                 unread: true,
                 repId: id,
@@ -3683,7 +3687,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
               {
                 id: `n-${Date.now()}`,
                 category: 'Deals',
-                title: `Deal created: ${newDeal.company} (${CUR.sym}${newDeal.valueK}k)`,
+                title: `Deal created: ${newDeal.company} (${CUR.sym}${fmtK(newDeal.valueK)})`,
                 desc: `${newDeal.title} added in ${newDeal.stage}.`,
                 time: 'Just now',
                 unread: true,
@@ -3693,7 +3697,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
             ],
           }));
           setActiveNav('Deals Pipeline');
-          showToast(`Created deal "${newDeal.company}" (${CUR.sym}${newDeal.valueK}k)`);
+          showToast(`Created deal "${newDeal.company}" (${CUR.sym}${fmtK(newDeal.valueK)})`);
         } else if (createModalType === 'Add Contact') {
           const newContact = {
             id: `c-${Date.now()}`,
@@ -3843,7 +3847,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
           .map((r) => ({
             kind: 'Rep',
             label: r.name,
-            sub: `${r.region} · ${CUR.sym}${r.closedWonK}k (${r.attainment}%)`,
+            sub: `${r.region} · ${CUR.sym}${fmtK(r.closedWonK)} (${r.attainment}%)`,
             action: () => {
               openRepDrawer(r);
               setShowCommandPalette(false);
@@ -3856,7 +3860,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
           .map((d) => ({
             kind: 'Deal',
             label: `${d.company} — ${d.title}`,
-            sub: `${d.stage} · ${CUR.sym}${d.valueK}k`,
+            sub: `${d.stage} · ${CUR.sym}${fmtK(d.valueK)}`,
             action: () => {
               setActiveNav('Deals Pipeline');
               setShowCommandPalette(false);
@@ -4522,7 +4526,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
               {activeNav === 'Team Performance' && (invoiceSales.matchedCount > 0 || invoiceSales.unmatched.length > 0) && (
                 <div className={`mb-4 p-3.5 rounded-2xl border text-xs shrink-0 ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
                   <div className="font-semibold">
-                    Books invoices · {timeframe}: {invoiceSales.matchedCount} invoice{invoiceSales.matchedCount === 1 ? '' : 's'}, {CUR.sym}{Math.round(invoiceSales.matchedK)}k credited to reps as closed won
+                    Books invoices · {timeframe}: {invoiceSales.matchedCount} invoice{invoiceSales.matchedCount === 1 ? '' : 's'}, {CUR.sym}{fmtK(invoiceSales.matchedK)} credited to reps as closed won
                   </div>
                   {invoiceSales.unmatched.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -4559,7 +4563,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                           }}
                           className={`px-2.5 py-1 rounded-full border cursor-pointer ${dark ? 'border-zinc-700 text-zinc-200' : 'border-[#E5E7E4] text-zinc-700 hover:bg-zinc-50'}`}
                         >
-                          + {u.label} ({u.count} · {CUR.sym}{Math.round(u.k)}k)
+                          + {u.label} ({u.count} · {CUR.sym}{fmtK(u.k)})
                         </button>
                       ))}
                     </div>
