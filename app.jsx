@@ -61,6 +61,75 @@
       return { rep, emp, label: emp ? emp.name : String(inv.salesPerson || '').trim() };
     }
 
+    // ---- Books invoices -> pipeline cards and companies (amounts keep the customer's own currency + converted) ----
+    function fmtNum(n, dec) {
+      const d = dec == null ? (Math.abs(n) < 1000 && n % 1 !== 0 ? 2 : 0) : dec;
+      return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    }
+    // 12,500 in the default currency -> "KSh 12,500"; USD 100 (not the default) -> "USD 100.00"
+    function fmtInvMoney(amount, code, inBase) {
+      return inBase ? `${CUR.sym}${fmtNum(amount, 0)}` : `${code} ${fmtNum(amount, 2)}`;
+    }
+    function invoiceStage(inv) {
+      if (inv.isPaid) return 'Closed Won';
+      return inv.paid > 0 ? 'Negotiation' : 'Proposal';
+    }
+    function invoiceOverdue(inv) {
+      if (inv.isPaid) return false;
+      let due = inv.dueDate;
+      if (!due && inv.date && inv.netDays > 0) {
+        const d = fromISODate(inv.date);
+        if (d) { d.setDate(d.getDate() + inv.netDays); due = toISODate(d); }
+      }
+      return !!due && due < toISODate(new Date());
+    }
+    // One company per Books customer. A company already added by hand (same name) keeps its own details and gets the invoice totals.
+    function mergeCompaniesWithInvoices(companies, invoices) {
+      const byName = {};
+      invoices.forEach((inv) => {
+        const name = (inv.customer || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const c = byName[key] || (byName[key] = { name, list: [], total: 0, paid: 0, balance: 0, currencies: {} });
+        c.list.push(inv);
+        c.total += inv.total;
+        c.paid += inv.paid;
+        c.balance += inv.balance;
+        const cc = c.currencies[inv.currency] || (c.currencies[inv.currency] = { code: inv.currency, original: 0, base: 0 });
+        cc.original += inv.totalOriginal;
+        cc.base += inv.total;
+      });
+      const used = {};
+      const merged = companies.map((co) => {
+        const hit = byName[(co.name || '').trim().toLowerCase()];
+        if (!hit) return co;
+        used[(co.name || '').trim().toLowerCase()] = true;
+        return { ...co, fromBooks: true, invoiceList: hit.list, boughtBase: hit.total, paidBase: hit.paid, balanceBase: hit.balance, currencies: Object.values(hit.currencies) };
+      });
+      Object.keys(byName).forEach((key) => {
+        if (used[key]) return;
+        const h = byName[key];
+        const totalK = h.total / 1000;
+        const collected = h.total > 0 ? Math.round((h.paid / h.total) * 100) : 100;
+        merged.push({
+          id: `books:${key}`,
+          name: h.name,
+          industry: 'Customer from Acacia Books',
+          tier: totalK >= 1000 ? 'Enterprise' : totalK >= 250 ? 'Mid-Market' : 'Growth',
+          health: collected,
+          arrK: Math.round(totalK),
+          ownerId: null,
+          fromBooks: true,
+          invoiceList: h.list,
+          boughtBase: h.total,
+          paidBase: h.paid,
+          balanceBase: h.balance,
+          currencies: Object.values(h.currencies),
+        });
+      });
+      return merged;
+    }
+
     function toISODate(d) {
       const y = d.getFullYear();
       const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -1974,6 +2043,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
       }
 
       const filtered = companies.filter((c) => tierFilter === 'All' || c.tier === tierFilter);
+      const boughtCount = companies.filter((c) => c.fromBooks).length;
 
       return (
         <div className={`flex-1 rounded-2xl border p-5 sm:p-7 animate-fade-up flex flex-col ${dark ? 'bg-[#181919] border-zinc-800' : 'bg-white border-[#E6E8E5]'}`}>
@@ -2004,6 +2074,11 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
             </button>
           </div>
 
+          {boughtCount > 0 && (
+            <div className="text-xs text-zinc-400 mb-4">
+              {boughtCount} compan{boughtCount === 1 ? 'y' : 'ies'} with invoices from Acacia Books. Foreign-currency customers show their own currency and the converted {CUR.code} amount.
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             {filtered.map((co) => {
               const owner = repsById[co.ownerId];
@@ -2031,10 +2106,23 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                     <div className="text-xs text-zinc-400 mt-0.5">{co.industry || 'General'}</div>
                   </div>
 
+                  {co.fromBooks && (
+                    <div className="mt-3 text-[11px] text-zinc-500 space-y-0.5">
+                      <div className="font-semibold text-[#2B875E] tabular-nums">
+                        Bought {CUR.sym}{fmtNum(co.boughtBase, 0)} · {co.invoiceList.length} invoice{co.invoiceList.length === 1 ? '' : 's'}
+                      </div>
+                      {co.currencies.filter((c) => c.code !== CUR.code).map((c) => (
+                        <div key={c.code} className="tabular-nums text-zinc-400">
+                          {c.code} {fmtNum(c.original, 2)} → {CUR.sym}{fmtNum(c.base, 0)}
+                        </div>
+                      ))}
+                      {co.balanceBase > 0.5 && <div className="text-amber-600 tabular-nums">Owes {CUR.sym}{fmtNum(co.balanceBase, 0)}</div>}
+                    </div>
+                  )}
                   <div className="mt-4 pt-3 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between">
                     <div>
-                      <div className="text-[10.5px] text-zinc-400">Annual Recurring Rev</div>
-                      <div className="text-xs font-bold tabular-nums">{CUR.sym}{co.arrK}k ARR</div>
+                      <div className="text-[10.5px] text-zinc-400">{co.fromBooks && co.industry === 'Customer from Acacia Books' ? 'Total invoiced' : 'Annual Recurring Rev'}</div>
+                      <div className="text-xs font-bold tabular-nums">{CUR.sym}{co.arrK}k{co.fromBooks && co.industry === 'Customer from Acacia Books' ? '' : ' ARR'}</div>
                     </div>
                     {owner && (
                       <Avatar name={owner.name} initials={owner.initials} sizeClass="w-7 h-7 text-[10px]" />
@@ -2051,10 +2139,12 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
     // -------------------------------------------------------------------------
     // MODULE 5: DEALS PIPELINE (Interactive 5-Stage Kanban Board)
     // -------------------------------------------------------------------------
-    function DealsPipelineModule({ deals, repsById, onAdvanceStage, onOpenCreate, dark }) {
+    function DealsPipelineModule({ deals, invoices = [], repsById, onAdvanceStage, onOpenCreate, dark }) {
       const stages = ['Discovery', 'Qualification', 'Proposal', 'Negotiation', 'Closed Won'];
+      const openInvoices = invoices.filter((i) => !i.isPaid);
+      const openInvoiceK = openInvoices.reduce((sum, i) => sum + i.balance / 1000, 0);
 
-      if (deals.length === 0) {
+      if (deals.length === 0 && invoices.length === 0) {
         return (
           <EmptyStateCard
             icon={Icons.Filter}
@@ -2073,9 +2163,10 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
             <div className="text-xs text-zinc-400">
               Total pipeline value:{' '}
               <span className={`font-bold ${dark ? 'text-white' : 'text-[#141514]'}`}>
-                {CUR.sym}{deals.reduce((sum, d) => sum + d.valueK, 0)}k
+                {CUR.sym}{Math.round(deals.reduce((sum, d) => sum + d.valueK, 0) + openInvoiceK)}k
               </span>{' '}
-              across {deals.length} active deals
+              across {deals.length} deal{deals.length === 1 ? '' : 's'}
+              {invoices.length > 0 && ` + ${invoices.length} Books invoice${invoices.length === 1 ? '' : 's'} (${openInvoices.length} awaiting payment)`}
             </div>
             <button
               type="button"
@@ -2090,7 +2181,11 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
           <div className="flex-1 grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3.5 min-h-0 overflow-x-auto">
             {stages.map((stage, stageIdx) => {
               const stageDeals = deals.filter((d) => d.stage === stage);
-              const stageTotal = stageDeals.reduce((sum, d) => sum + d.valueK, 0);
+              const stageInvoices = invoices.filter((i) => invoiceStage(i) === stage);
+              const stageTotal = Math.round(
+                stageDeals.reduce((sum, d) => sum + d.valueK, 0) +
+                  stageInvoices.reduce((sum, i) => sum + (stage === 'Closed Won' ? i.total : i.balance) / 1000, 0)
+              );
 
               return (
                 <div
@@ -2103,12 +2198,56 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                     <div className="flex items-center gap-2">
                       <span className={`w-2 h-2 rounded-full ${stage === 'Closed Won' ? 'bg-[#44B684]' : 'bg-zinc-400'}`} />
                       <span className="text-xs font-bold">{stage}</span>
-                      <span className="text-[11px] text-zinc-400">({stageDeals.length})</span>
+                      <span className="text-[11px] text-zinc-400">({stageDeals.length + stageInvoices.length})</span>
                     </div>
                     <span className="text-xs font-bold tabular-nums">{CUR.sym}{stageTotal}k</span>
                   </div>
 
                   <div className="space-y-2.5 flex-1 overflow-y-auto">
+                    {stageInvoices.map((inv) => {
+                      const foreign = inv.currency !== inv.baseCurrency;
+                      const overdue = invoiceOverdue(inv);
+                      const shown = inv.isPaid ? inv.total : inv.balance;
+                      const shownOrig = inv.isPaid ? inv.totalOriginal : inv.balanceOriginal;
+                      return (
+                        <div
+                          key={`inv-${inv.id}`}
+                          className={`p-3 rounded-xl border transition-colors ${
+                            dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#FAFBF9] border-[#ECEEED]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-xs font-bold leading-snug">{inv.customer || 'Unknown customer'}</span>
+                            <span className="text-xs font-bold tabular-nums text-[#2B875E] shrink-0 text-right">
+                              {foreign ? fmtInvMoney(shownOrig, inv.currency, false) : fmtInvMoney(shown, inv.currency, true)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-0.5">
+                            <span className="text-[11px] text-zinc-400">Invoice {inv.number || '—'}</span>
+                            {foreign && (
+                              <span className="text-[10.5px] text-zinc-400 tabular-nums">≈ {fmtInvMoney(shown, inv.currency, true)}</span>
+                            )}
+                          </div>
+                          {inv.items.length > 0 && (
+                            <div className="text-[10.5px] text-zinc-400 mt-1 truncate" title={inv.items.join(', ')}>
+                              {inv.items.join(', ')}{inv.itemCount > inv.items.length ? ` +${inv.itemCount - inv.items.length}` : ''}
+                            </div>
+                          )}
+                          <div className="text-[10.5px] text-zinc-400 mt-1 tabular-nums">
+                            Total {foreign ? `${fmtInvMoney(inv.totalOriginal, inv.currency, false)} (≈ ${fmtInvMoney(inv.total, inv.currency, true)})` : fmtInvMoney(inv.total, inv.currency, true)}
+                            {!inv.isPaid && inv.paid > 0 && ` · paid ${foreign ? fmtInvMoney(inv.paidOriginal, inv.currency, false) : fmtInvMoney(inv.paid, inv.currency, true)}`}
+                          </div>
+                          <div className="flex items-center justify-between mt-3 pt-2 border-t border-zinc-200/60 dark:border-zinc-800">
+                            <span className="text-[10.5px] text-zinc-400">{inv.date || ''}{inv.salesPerson ? ` · ${inv.salesPerson}` : ''}</span>
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                              inv.isPaid ? 'bg-[#EAF8F1] text-[#2B875E]' : overdue ? 'bg-red-100 text-red-700' : 'bg-zinc-200/70 text-zinc-600'
+                            }`}>
+                              {overdue ? 'Overdue' : inv.status}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
                     {stageDeals.map((deal) => {
                       const owner = repsById[deal.ownerId];
                       return (
@@ -3008,6 +3147,32 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
                     <div className="flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800"><span className="text-zinc-400">Segment Tier</span><span className="font-semibold">{company.tier}</span></div>
                     <div className="flex justify-between py-2"><span className="text-zinc-400">Owner</span><span className="font-semibold">{owner?.name || 'Unassigned'}</span></div>
                   </div>
+                  {company.fromBooks && company.invoiceList && (
+                    <div className="mt-5">
+                      <div className="text-xs font-bold mb-2">Invoices from Acacia Books</div>
+                      <div className="space-y-2">
+                        {company.invoiceList
+                          .slice()
+                          .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+                          .map((inv) => {
+                            const foreign = inv.currency !== inv.baseCurrency;
+                            return (
+                              <div key={inv.id} className={`p-3 rounded-xl border text-xs ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-[#F7F8F6] border-[#EAECEB]'}`}>
+                                <div className="flex justify-between gap-2">
+                                  <span className="font-semibold">{inv.number || 'Invoice'}</span>
+                                  <span className="tabular-nums font-semibold">{foreign ? fmtInvMoney(inv.totalOriginal, inv.currency, false) : fmtInvMoney(inv.total, inv.currency, true)}</span>
+                                </div>
+                                <div className="flex justify-between gap-2 text-zinc-400 mt-0.5">
+                                  <span>{inv.date}{inv.status ? ` · ${inv.status}` : ''}</span>
+                                  {foreign && <span className="tabular-nums">≈ {fmtInvMoney(inv.total, inv.currency, true)}</span>}
+                                </div>
+                                {inv.items.length > 0 && <div className="text-zinc-400 mt-1">{inv.items.join(', ')}</div>}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -3086,7 +3251,12 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
       useEffect(() => {
         loadEmployees();
         window.addEventListener('focus', loadEmployees);
-        return () => window.removeEventListener('focus', loadEmployees);
+        // keep pipeline and companies current while the page stays open (Books saves new invoices at any time)
+        const timer = setInterval(loadEmployees, 30000);
+        return () => {
+          window.removeEventListener('focus', loadEmployees);
+          clearInterval(timer);
+        };
       }, []);
 
       // Modals, Popovers & Drawers
@@ -3327,6 +3497,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
         let matchedCount = 0;
         let matchedK = 0;
         invoices.forEach((inv) => {
+          if (!inv.salesPerson) return; // invoices without a sales person are not credited to a rep (they still show in Pipeline and Companies)
           if (periodRange.from && inv.date && inv.date < periodRange.from) return;
           if (periodRange.to && inv.date && inv.date > periodRange.to) return;
           const { rep, emp, label } = matchInvoiceToRep(inv, appState.reps, employees);
@@ -3348,6 +3519,24 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
         });
         return { byRep, unmatched: Object.values(unmatchedMap), matchedCount, matchedK };
       }, [invoices, employees, appState.reps, periodRange.from, periodRange.to]);
+
+      // Pipeline: every unpaid or part-paid invoice, plus paid ones that fall in the chosen period
+      const pipelineInvoices = useMemo(() => {
+        return invoices
+          .filter((inv) => {
+            if (!inv.isPaid) return true;
+            if (periodRange.from && inv.date && inv.date < periodRange.from) return false;
+            if (periodRange.to && inv.date && inv.date > periodRange.to) return false;
+            return true;
+          })
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      }, [invoices, periodRange.from, periodRange.to]);
+
+      // Companies: hand-added ones plus every customer that has an invoice in Books
+      const companiesWithBooks = useMemo(
+        () => mergeCompaniesWithInvoices(appState.companies, invoices),
+        [appState.companies, invoices, baseCurrency]
+      );
 
       const computedReps = useMemo(() => {
         return appState.reps
@@ -4508,7 +4697,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
 
               {activeNav === 'Companies' && (
                 <CompaniesModule
-                  companies={appState.companies}
+                  companies={companiesWithBooks}
                   repsById={repsById}
                   onSelectCompany={(company) => setDrawerState({ type: 'company', company })}
                   onOpenCreate={openCreateModal}
@@ -4519,6 +4708,7 @@ const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.creat
               {activeNav === 'Deals Pipeline' && (
                 <DealsPipelineModule
                   deals={appState.deals}
+                  invoices={pipelineInvoices}
                   repsById={repsById}
                   onAdvanceStage={(dealId, nextStage) => {
                     setAppState((prev) => ({

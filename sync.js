@@ -323,39 +323,80 @@
     return { base: base, rates: rates, list: list };
   }
 
-  // Invoices saved in Acacia Books (company_state key "invoices"), already converted to the Books default currency
-  // the way Books does it: an invoice in the base currency is taken as is; any other currency is multiplied by
-  // the invoice's own exchange rate, or by the current Books rate when it has none.
-  async function fetchInvoices() {
-    if (!user) return [];
-    var cur = await fetchCurrency();
+  // Invoices saved in Acacia Books (company_state key "invoices"), with the customer's own currency kept AND
+  // a copy converted to the Books default currency (the way Books does it: an invoice in the base currency is
+  // taken as is; any other currency is multiplied by the invoice's own exchange rate, or by the current Books
+  // rate when it has none). Every sent/approved invoice is returned (a sales person is no longer required),
+  // so Team can show invoice details in Deals Pipeline and the companies that bought in Companies.
+  async function fetchCompanyKey(key) {
     var r = await fetch(BASE + "company_state?company_id=eq." + encodeURIComponent(user.companyId) +
-      "&key=eq.invoices&select=value", { headers: headers() });
+      "&key=eq." + key + "&select=value", { headers: headers() });
     if (authFailed(r)) throw { auth: true };
     if (!r.ok) throw new Error("HTTP " + r.status);
     var rows = await r.json();
     var v = rows && rows[0] ? rows[0].value : null;
     for (var n = 0; typeof v === "string" && n < 4; n++) { try { v = JSON.parse(v); } catch (e) { v = null; } }
-    if (!Array.isArray(v)) return [];
-    var num = function (x) { var f = parseFloat(x); return isFinite(f) ? f : 0; };
-    var toBase = function (total, code, exRate) {
-      if (code === cur.base) return total;
-      return total * (exRate > 0 && exRate !== 1 ? exRate : (cur.rates[code] || 1));
-    };
+    return Array.isArray(v) ? v : [];
+  }
+
+  async function fetchInvoices() {
+    if (!user) return [];
+    var cur = await fetchCurrency();
+    var list = await fetchCompanyKey("invoices");
+    var customers = [];
+    try { customers = await fetchCompanyKey("customers"); } catch (e) { if (e && e.auth) throw e; }
+    var custByName = {}, custById = {};
+    customers.forEach(function (c) {
+      if (!c) return;
+      if (c.name) custByName[String(c.name).trim().toLowerCase()] = c;
+      if (c.id != null) custById[String(c.id)] = c;
+    });
+    var num = function (x) { var f = parseFloat(String(x == null ? "" : x).replace(/,/g, "")); return isFinite(f) ? f : 0; };
     var out = [];
-    v.forEach(function (inv) {
-      if (!inv || !inv.salesPerson) return;
+    list.forEach(function (inv) {
+      if (!inv) return;
       var status = String(inv.status || "").toLowerCase();
-      if (inv.pendingApproval === true || /^(draft|pending|pending approval|rejected|cancelled|canceled|void|voided)$/.test(status)) return;
-      var code = normCur(inv.currency);
+      if (inv.pendingApproval === true || /^(draft|pending|pending approval|rejected|cancelled|canceled|void|voided|from quote)$/.test(status)) return;
+      var customerName = String(inv.customerName || inv.customer || "").trim();
+      var cust = (inv.customerId != null && custById[String(inv.customerId)]) || custByName[customerName.toLowerCase()] || null;
+      var code = normCur(inv.currency || (cust && cust.currency));
       var total = num(inv.total) || (num(inv.subtotal) + num(inv.vat));
+      var exRate = num(inv.exchangeRate) || num(inv.currencyRate);
+      var totalBase;
+      if (code === cur.base) totalBase = total;
+      else if (cur.base === "KES" && num(inv.totalKES) > 0) totalBase = num(inv.totalKES);   // Books already converted it
+      else totalBase = total * (exRate > 0 && exRate !== 1 ? exRate : (cur.rates[code] || 1));
+      var factor = total > 0 ? totalBase / total : 1;
+      var paid = Math.min(total, Math.max(0, num(inv.amountPaid)));
+      var isPaid = inv.paid === true || /^paid$/.test(status) || (total > 0 && paid >= total - 0.005);
+      if (isPaid) paid = total;
+      var names = [];
+      (Array.isArray(inv.items) ? inv.items : []).forEach(function (it) {
+        var n = it && (it.name || it.description || it.item || it.product || it.productName);
+        if (n && names.indexOf(String(n)) < 0) names.push(String(n));
+      });
       out.push({
         id: String(inv.id || inv.invoiceNumber || inv.number || out.length),
         number: String(inv.invoiceNumber || inv.number || ""),
-        customer: String(inv.customerName || inv.customer || ""),
+        customer: customerName,
+        customerId: inv.customerId != null ? String(inv.customerId) : "",
         date: String(inv.date || "").slice(0, 10),
-        salesPerson: String(inv.salesPerson),
-        total: toBase(total, code, num(inv.exchangeRate) || num(inv.currencyRate))
+        dueDate: String(inv.dueDate || "").slice(0, 10),
+        netDays: num(inv.netDays),
+        salesPerson: String(inv.salesPerson || ""),
+        currency: code,
+        baseCurrency: cur.base,
+        rate: factor,
+        totalOriginal: total,
+        paidOriginal: paid,
+        balanceOriginal: Math.max(0, total - paid),
+        total: totalBase,
+        paid: paid * factor,
+        balance: Math.max(0, total - paid) * factor,
+        isPaid: isPaid,
+        status: isPaid ? "Paid" : (paid > 0 ? "Partly paid" : "Unpaid"),
+        items: names.slice(0, 4),
+        itemCount: Array.isArray(inv.items) ? inv.items.length : 0
       });
     });
     return out;

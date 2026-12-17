@@ -28,17 +28,12 @@ const PERIOD_PRESETS = [
   { key: "all", label: "All time" },
   { key: "custom", label: "Custom range..." }
 ];
-const CUR = { code: "KES", sym: "KSh ", rate: 1 };   // rate: base-currency units in 1 unit shown
-const VIEW_CUR_KEY = "acacia_team_view_currency";
+const CUR = { code: "KES", sym: "KSh " };
 function currencySymbol(code) {
   const c = String(code || "KES").toUpperCase();
   const map = { KES: "KSh ", USD: "$", EUR: "\u20AC", GBP: "\xA3", JPY: "\xA5", INR: "\u20B9", CNY: "CN\xA5", ZAR: "R ", NGN: "\u20A6" };
   return map[c] || c + " ";
 }
-const full = (k) => Math.round((Number(k) || 0) * 1e5 / CUR.rate) / 100;
-const fromInput = (v) => (Number(v) || 0) * CUR.rate / 1e3;   // typed amount -> stored (base, thousands)
-const money = (k) => CUR.sym + full(k).toLocaleString("en-US", { maximumFractionDigits: 2 });
-const exact = (k) => Math.round((Number(k) || 0) * 1e5) / 1e5;
 function matchInvoiceToRep(inv, reps, employees) {
   const raw = String(inv.salesPerson || "").trim().toLowerCase();
   const emp = employees.find((e) => e.key.toLowerCase() === raw || (e.name || "").toLowerCase() === raw) || null;
@@ -46,6 +41,74 @@ function matchInvoiceToRep(inv, reps, employees) {
   const wantEmail = emp && emp.email ? emp.email.toLowerCase() : "";
   const rep = reps.find((r) => emp && r.employeeKey && r.employeeKey === emp.key) || wantEmail && reps.find((r) => (r.userEmail || "").toLowerCase() === wantEmail) || reps.find((r) => (r.name || "").trim().toLowerCase() === wantName) || null;
   return { rep, emp, label: emp ? emp.name : String(inv.salesPerson || "").trim() };
+}
+function fmtNum(n, dec) {
+  const d = dec == null ? Math.abs(n) < 1e3 && n % 1 !== 0 ? 2 : 0 : dec;
+  return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function fmtInvMoney(amount, code, inBase) {
+  return inBase ? `${CUR.sym}${fmtNum(amount, 0)}` : `${code} ${fmtNum(amount, 2)}`;
+}
+function invoiceStage(inv) {
+  if (inv.isPaid) return "Closed Won";
+  return inv.paid > 0 ? "Negotiation" : "Proposal";
+}
+function invoiceOverdue(inv) {
+  if (inv.isPaid) return false;
+  let due = inv.dueDate;
+  if (!due && inv.date && inv.netDays > 0) {
+    const d = fromISODate(inv.date);
+    if (d) {
+      d.setDate(d.getDate() + inv.netDays);
+      due = toISODate(d);
+    }
+  }
+  return !!due && due < toISODate(/* @__PURE__ */ new Date());
+}
+function mergeCompaniesWithInvoices(companies, invoices) {
+  const byName = {};
+  invoices.forEach((inv) => {
+    const name = (inv.customer || "").trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    const c = byName[key] || (byName[key] = { name, list: [], total: 0, paid: 0, balance: 0, currencies: {} });
+    c.list.push(inv);
+    c.total += inv.total;
+    c.paid += inv.paid;
+    c.balance += inv.balance;
+    const cc = c.currencies[inv.currency] || (c.currencies[inv.currency] = { code: inv.currency, original: 0, base: 0 });
+    cc.original += inv.totalOriginal;
+    cc.base += inv.total;
+  });
+  const used = {};
+  const merged = companies.map((co) => {
+    const hit = byName[(co.name || "").trim().toLowerCase()];
+    if (!hit) return co;
+    used[(co.name || "").trim().toLowerCase()] = true;
+    return { ...co, fromBooks: true, invoiceList: hit.list, boughtBase: hit.total, paidBase: hit.paid, balanceBase: hit.balance, currencies: Object.values(hit.currencies) };
+  });
+  Object.keys(byName).forEach((key) => {
+    if (used[key]) return;
+    const h = byName[key];
+    const totalK = h.total / 1e3;
+    const collected = h.total > 0 ? Math.round(h.paid / h.total * 100) : 100;
+    merged.push({
+      id: `books:${key}`,
+      name: h.name,
+      industry: "Customer from Acacia Books",
+      tier: totalK >= 1e3 ? "Enterprise" : totalK >= 250 ? "Mid-Market" : "Growth",
+      health: collected,
+      arrK: Math.round(totalK),
+      ownerId: null,
+      fromBooks: true,
+      invoiceList: h.list,
+      boughtBase: h.total,
+      paidBase: h.paid,
+      balanceBase: h.balance,
+      currencies: Object.values(h.currencies)
+    });
+  });
+  return merged;
 }
 function toISODate(d) {
   const y = d.getFullYear();
@@ -598,7 +661,10 @@ const FONT_OPTIONS = [
 ];
 const fontLetterGroups = (list) => {
   const m = {};
-  list.forEach((f) => { const L = f.name[0].toUpperCase(); (m[L] = m[L] || []).push(f); });
+  list.forEach((f) => {
+    const L = f.name[0].toUpperCase();
+    (m[L] = m[L] || []).push(f);
+  });
   return Object.keys(m).sort().map((L) => ({ letter: L, fonts: m[L].sort((a, b) => a.name.localeCompare(b.name)) }));
 };
 const fontOptionGroups = (list) => fontLetterGroups(list).map((g) => React.createElement("optgroup", { key: g.letter, label: g.letter }, g.fonts.map((f) => React.createElement("option", { key: f.id, value: f.id, style: { fontFamily: f.cssFamily } }, f.name))));
@@ -734,7 +800,7 @@ function PodiumCard({ reps, onSelectRep, onAddRep, dark }) {
       },
       /* @__PURE__ */ React.createElement("div", { className: "relative mb-2.5 transition-transform duration-200 group-hover:-translate-y-1" }, /* @__PURE__ */ React.createElement(Avatar, { name: second.name, initials: second.initials, avatarBg: second.avatarBg, sizeClass: "w-13 h-13 sm:w-16 sm:h-16 text-sm" }), /* @__PURE__ */ React.createElement("span", { className: "absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#141514] text-white text-[11px] font-semibold flex items-center justify-center ring-2 ring-white" }, "2")),
       /* @__PURE__ */ React.createElement("div", { className: `text-xs sm:text-sm font-semibold leading-tight truncate w-full ${dark ? "text-white" : "text-[#141514]"}` }, second.name),
-      /* @__PURE__ */ React.createElement("div", { className: "text-[11.5px] mt-0.5 tabular-nums text-zinc-500" }, money(second.closedWonK), " \xB7 ", second.attainment, "%"),
+      /* @__PURE__ */ React.createElement("div", { className: "text-[11.5px] mt-0.5 tabular-nums text-zinc-500" }, CUR.sym, second.closedWonK, "k \xB7 ", second.attainment, "%"),
       /* @__PURE__ */ React.createElement("div", { className: `w-full h-28 sm:h-36 lg:h-40 mt-3.5 rounded-xl transition-colors ${dark ? "bg-zinc-900 border border-zinc-800 group-hover:bg-zinc-800" : "bg-[#141514] group-hover:bg-[#232523]"}` })
     ) : /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center justify-end h-full text-center" }, /* @__PURE__ */ React.createElement("div", { className: `w-12 h-12 rounded-full border border-dashed flex items-center justify-center text-xs font-semibold text-zinc-400 mb-2 ${dark ? "border-zinc-700" : "border-zinc-300"}` }, "#2"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Open slot"), /* @__PURE__ */ React.createElement("div", { className: `w-full h-28 sm:h-36 lg:h-40 mt-3.5 rounded-xl border border-dashed ${dark ? "border-zinc-800 bg-zinc-900/40" : "border-[#E6E8E5] bg-[#FAFBF9]"}` })), first ? /* @__PURE__ */ React.createElement(
       "button",
@@ -745,7 +811,7 @@ function PodiumCard({ reps, onSelectRep, onAddRep, dark }) {
       },
       /* @__PURE__ */ React.createElement("div", { className: "relative mb-2.5 transition-transform duration-200 group-hover:-translate-y-1" }, /* @__PURE__ */ React.createElement(Avatar, { name: first.name, initials: first.initials, avatarBg: first.avatarBg, sizeClass: "w-15 h-15 sm:w-[72px] sm:h-[72px] text-base" }), /* @__PURE__ */ React.createElement("span", { className: "absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#44B684] text-white text-[11px] font-bold flex items-center justify-center ring-2 ring-white" }, "1")),
       /* @__PURE__ */ React.createElement("div", { className: `text-xs sm:text-[14.5px] font-semibold leading-tight truncate w-full ${dark ? "text-white" : "text-[#141514]"}` }, first.name),
-      /* @__PURE__ */ React.createElement("div", { className: `text-[11.5px] mt-0.5 tabular-nums font-medium ${dark ? "text-emerald-300" : "text-zinc-600"}` }, money(first.closedWonK), " \xB7 ", first.attainment, "%"),
+      /* @__PURE__ */ React.createElement("div", { className: `text-[11.5px] mt-0.5 tabular-nums font-medium ${dark ? "text-emerald-300" : "text-zinc-600"}` }, CUR.sym, first.closedWonK, "k \xB7 ", first.attainment, "%"),
       /* @__PURE__ */ React.createElement("div", { className: "w-full h-36 sm:h-48 lg:h-52 mt-3.5 rounded-xl bg-[#8BE0B0] group-hover:bg-[#7AD5A2] transition-colors" })
     ) : /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center justify-end h-full text-center" }, /* @__PURE__ */ React.createElement("div", { className: "w-14 h-14 rounded-full border border-dashed border-[#44B684] flex items-center justify-center text-xs font-bold text-[#2B875E] mb-2" }, "#1"), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onAddRep, className: "text-[11px] font-semibold text-[#2B875E] hover:underline cursor-pointer" }, "+ Add Rep"), /* @__PURE__ */ React.createElement("div", { className: "w-full h-36 sm:h-48 lg:h-52 mt-3.5 rounded-xl bg-[#8BE0B0]/25 border border-dashed border-[#8BE0B0]" })), third ? /* @__PURE__ */ React.createElement(
       "button",
@@ -756,7 +822,7 @@ function PodiumCard({ reps, onSelectRep, onAddRep, dark }) {
       },
       /* @__PURE__ */ React.createElement("div", { className: "relative mb-2.5 transition-transform duration-200 group-hover:-translate-y-1" }, /* @__PURE__ */ React.createElement(Avatar, { name: third.name, initials: third.initials, avatarBg: third.avatarBg, sizeClass: "w-13 h-13 sm:w-16 sm:h-16 text-sm" }), /* @__PURE__ */ React.createElement("span", { className: "absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#D8DBD9] text-[#141514] text-[11px] font-semibold flex items-center justify-center ring-2 ring-white" }, "3")),
       /* @__PURE__ */ React.createElement("div", { className: `text-xs sm:text-sm font-semibold leading-tight truncate w-full ${dark ? "text-white" : "text-[#141514]"}` }, third.name),
-      /* @__PURE__ */ React.createElement("div", { className: "text-[11.5px] mt-0.5 tabular-nums text-zinc-500" }, money(third.closedWonK), " \xB7 ", third.attainment, "%"),
+      /* @__PURE__ */ React.createElement("div", { className: "text-[11.5px] mt-0.5 tabular-nums text-zinc-500" }, CUR.sym, third.closedWonK, "k \xB7 ", third.attainment, "%"),
       /* @__PURE__ */ React.createElement("div", { className: `w-full h-24 sm:h-32 lg:h-36 mt-3.5 rounded-xl transition-colors ${dark ? "bg-zinc-800/90 group-hover:bg-zinc-700" : "bg-[#E5E7E6] group-hover:bg-[#DCE0DE]"}` })
     ) : /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center justify-end h-full text-center" }, /* @__PURE__ */ React.createElement("div", { className: `w-12 h-12 rounded-full border border-dashed flex items-center justify-center text-xs font-semibold text-zinc-400 mb-2 ${dark ? "border-zinc-700" : "border-zinc-300"}` }, "#3"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Open slot"), /* @__PURE__ */ React.createElement("div", { className: `w-full h-24 sm:h-32 lg:h-36 mt-3.5 rounded-xl border border-dashed ${dark ? "border-zinc-800 bg-zinc-900/40" : "border-[#E6E8E5] bg-[#FAFBF9]"}` })))
   );
@@ -797,7 +863,7 @@ function RankingCard({ reps, periodLabel, onSelectRep, onAddRep, dark }) {
             className: "h-full rounded-full transition-all duration-500",
             style: { width: `${barWidthPct}%`, backgroundColor: barColor }
           }
-        )), /* @__PURE__ */ React.createElement("span", { className: "text-xs tabular-nums w-9 text-right text-zinc-400" }, rep.attainment, "%"), /* @__PURE__ */ React.createElement("span", { className: `text-[13px] font-semibold tabular-nums w-14 text-right ${dark ? "text-white" : "text-[#141514]"}` }, money(rep.closedWonK)))
+        )), /* @__PURE__ */ React.createElement("span", { className: "text-xs tabular-nums w-9 text-right text-zinc-400" }, rep.attainment, "%"), /* @__PURE__ */ React.createElement("span", { className: `text-[13px] font-semibold tabular-nums w-14 text-right ${dark ? "text-white" : "text-[#141514]"}` }, CUR.sym, rep.closedWonK, "k"))
       );
     }))
   );
@@ -821,18 +887,18 @@ function QuotasView({ reps, timeframe, onUpdateQuota, onSelectRep, onAddRep, dar
   const startEdit = (e, rep) => {
     e.stopPropagation();
     setEditingId(rep.id);
-    setDraftVal(String(full(rep.quotaK)));
+    setDraftVal(String(rep.quotaK));
   };
   const commitEdit = (e, repId) => {
     e.stopPropagation();
     const num = parseFloat(draftVal);
     if (!isNaN(num) && num > 0) {
-      onUpdateQuota(repId, fromInput(num));
+      onUpdateQuota(repId, num);
     }
     setEditingId(null);
   };
   return /* @__PURE__ */ React.createElement("div", { className: `flex-1 rounded-2xl border p-5 sm:p-7 animate-fade-up flex flex-col justify-between ${dark ? "bg-[#181919] border-zinc-800 text-zinc-100" : "bg-white border-[#E6E8E5] text-[#141514]"}` }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Quota Allocation, Target vs Actuals & Gap Analysis (", timeframe, ")"), /* @__PURE__ */ React.createElement("p", { className: "text-xs mt-0.5 text-zinc-400" }, "Click any quota target to adjust territory capacity inline, or select a rep for deal breakdown")), /* @__PURE__ */ React.createElement("span", { className: `text-xs font-medium px-3 py-1 rounded-full self-start ${dark ? "bg-zinc-800 text-zinc-300" : "bg-[#F4F5F2] text-zinc-600"}` }, reps.filter((r) => r.attainment >= 100).length, " of ", reps.length, " reps at 100%+ quota")), /* @__PURE__ */ React.createElement("div", { className: "overflow-x-auto" }, /* @__PURE__ */ React.createElement("table", { className: "w-full text-left border-collapse" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { className: `border-b text-[11px] uppercase tracking-wider ${dark ? "border-zinc-800 text-zinc-400" : "border-[#ECEEED] text-zinc-400"}` }, /* @__PURE__ */ React.createElement("th", { className: "py-2.5 pr-4 font-medium" }, "Account Executive"), /* @__PURE__ */ React.createElement("th", { className: "py-2.5 px-3 font-medium" }, "Region"), /* @__PURE__ */ React.createElement("th", { className: "py-2.5 px-3 font-medium text-right" }, "Target Quota"), /* @__PURE__ */ React.createElement("th", { className: "py-2.5 px-3 font-medium text-right" }, "Closed Won"), /* @__PURE__ */ React.createElement("th", { className: "py-2.5 px-3 font-medium text-right" }, "Gap / Surplus"), /* @__PURE__ */ React.createElement("th", { className: "py-2.5 pl-4 font-medium" }, "Attainment"))), /* @__PURE__ */ React.createElement("tbody", { className: `divide-y text-[13px] ${dark ? "divide-zinc-800/80" : "divide-[#F1F2F1]"}` }, reps.map((rep) => {
-    const gap = exact(rep.closedWonK - rep.quotaK);
+    const gap = Math.round((rep.closedWonK - rep.quotaK) * 10) / 10;
     return /* @__PURE__ */ React.createElement(
       "tr",
       {
@@ -860,7 +926,7 @@ function QuotasView({ reps, timeframe, onUpdateQuota, onSelectRep, onAddRep, dar
           className: "text-[11px] font-semibold px-2 py-0.5 rounded bg-[#141514] text-white cursor-pointer"
         },
         "Save"
-      )) : !canEditRep(rep) ? /* @__PURE__ */ React.createElement("span", { className: "px-2 py-0.5", title: "Only this person or an admin can change this target" }, money(rep.quotaK)) : /* @__PURE__ */ React.createElement(
+      )) : !canEditRep(rep) ? /* @__PURE__ */ React.createElement("span", { className: "px-2 py-0.5", title: "Only this person or an admin can change this target" }, CUR.sym, rep.quotaK, "k") : /* @__PURE__ */ React.createElement(
         "button",
         {
           type: "button",
@@ -868,10 +934,12 @@ function QuotasView({ reps, timeframe, onUpdateQuota, onSelectRep, onAddRep, dar
           title: "Click to edit quota target",
           className: `px-2 py-0.5 rounded hover:underline decoration-dashed underline-offset-4 cursor-pointer ${dark ? "hover:bg-zinc-800" : "hover:bg-zinc-100"}`
         },
-        money(rep.quotaK)
+        CUR.sym,
+        rep.quotaK,
+        "k"
       )),
-      /* @__PURE__ */ React.createElement("td", { className: "py-3 px-3 text-right tabular-nums font-semibold" }, money(rep.closedWonK)),
-      /* @__PURE__ */ React.createElement("td", { className: `py-3 px-3 text-right tabular-nums font-medium ${gap >= 0 ? "text-[#2B875E]" : "text-amber-600"}` }, gap >= 0 ? `+${money(gap)}` : `-${money(Math.abs(gap))}`),
+      /* @__PURE__ */ React.createElement("td", { className: "py-3 px-3 text-right tabular-nums font-semibold" }, CUR.sym, rep.closedWonK, "k"),
+      /* @__PURE__ */ React.createElement("td", { className: `py-3 px-3 text-right tabular-nums font-medium ${gap >= 0 ? "text-[#2B875E]" : "text-amber-600"}` }, gap >= 0 ? `+${CUR.sym}${gap}k` : `-${CUR.sym}${Math.abs(gap)}k`),
       /* @__PURE__ */ React.createElement("td", { className: "py-3 pl-4" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2.5" }, /* @__PURE__ */ React.createElement("div", { className: `w-28 h-2 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement(
         "div",
         {
@@ -923,13 +991,13 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
   useEffect(() => {
     const p = savedPlan || {};
     setDraft({
-      revenueK: p.revenueK != null ? String(full(p.revenueK)) : "",
+      revenueK: p.revenueK != null ? String(p.revenueK) : "",
       deals: p.deals != null ? String(p.deals) : "",
-      pipelineK: p.pipelineK != null ? String(full(p.pipelineK)) : "",
+      pipelineK: p.pipelineK != null ? String(p.pipelineK) : "",
       meetings: p.meetings != null ? String(p.meetings) : "",
       notes: p.notes || ""
     });
-  }, [targetRep ? targetRep.id : "", periodKey, savedPlan ? savedPlan.updatedAt : "", CUR.code, CUR.rate]);
+  }, [targetRep ? targetRep.id : "", periodKey, savedPlan ? savedPlan.updatedAt : ""]);
   const card = `rounded-2xl border ${dark ? "bg-[#181919] border-zinc-800 text-zinc-100" : "bg-white border-[#E6E8E5] text-[#141514]"}`;
   const inputCls = `w-full h-10 px-3 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-[#8BE0B0]/50 ${dark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-[#FAFBF9] border-[#E5E7E4]"}`;
   const muted = dark ? "text-zinc-400" : "text-zinc-500";
@@ -969,18 +1037,18 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
   const won = deals.filter((d) => d.ownerId === targetRep.id && d.stage === "Closed Won");
   const open = deals.filter((d) => d.ownerId === targetRep.id && d.stage !== "Closed Won");
   const actual = {
-    revenueK: exact((targetRep.closedWonK || 0) + won.reduce((s, d) => s + (d.valueK || 0), 0)),
+    revenueK: Math.round((targetRep.closedWonK || 0) + won.reduce((s, d) => s + (d.valueK || 0), 0)),
     deals: Math.max(won.length, targetRep.wonCount || 0),
-    pipelineK: exact(open.reduce((s, d) => s + (d.valueK || 0), 0)),
+    pipelineK: Math.round(open.reduce((s, d) => s + (d.valueK || 0), 0)),
     meetings: targetRep.demos || 0
   };
   const num = (v) => Math.max(0, parseFloat(v) || 0);
-  const draftRevenue = fromInput(num(draft.revenueK));
+  const draftRevenue = num(draft.revenueK);
   const save = () => {
     onSavePlan(targetRep.id, period, {
       revenueK: draftRevenue,
       deals: Math.round(num(draft.deals)),
-      pipelineK: fromInput(num(draft.pipelineK)),
+      pipelineK: num(draft.pipelineK),
       meetings: Math.round(num(draft.meetings)),
       notes: draft.notes.trim()
     });
@@ -1003,7 +1071,7 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
     },
     p.label,
     p.current ? " \xB7 now" : ""
-  )))), /* @__PURE__ */ React.createElement("div", { className: `${card} p-4 sm:p-6` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Plan for ", period.label), /* @__PURE__ */ React.createElement("p", { className: `text-xs mt-0.5 ${muted}` }, savedPlan ? `Saved ${new Date(savedPlan.updatedAt).toLocaleDateString()}${savedPlan.updatedBy ? " by " + savedPlan.updatedBy : ""}` : "Not planned yet")), !canEdit && /* @__PURE__ */ React.createElement("span", { className: `text-[11px] px-2 py-1 rounded-full ${dark ? "bg-zinc-800 text-zinc-300" : "bg-zinc-100 text-zinc-600"}` }, "View only")), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-4" }, PLAN_FIELDS.map((f) => /* @__PURE__ */ React.createElement("div", { key: f.id }, /* @__PURE__ */ React.createElement("label", { className: "block text-xs font-semibold mb-1" }, f.label, " ", /* @__PURE__ */ React.createElement("span", { className: `font-normal ${muted}` }, "(", f.unit === "$k" ? CUR.code : f.unit, ")")), /* @__PURE__ */ React.createElement(
+  )))), /* @__PURE__ */ React.createElement("div", { className: `${card} p-4 sm:p-6` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Plan for ", period.label), /* @__PURE__ */ React.createElement("p", { className: `text-xs mt-0.5 ${muted}` }, savedPlan ? `Saved ${new Date(savedPlan.updatedAt).toLocaleDateString()}${savedPlan.updatedBy ? " by " + savedPlan.updatedBy : ""}` : "Not planned yet")), !canEdit && /* @__PURE__ */ React.createElement("span", { className: `text-[11px] px-2 py-1 rounded-full ${dark ? "bg-zinc-800 text-zinc-300" : "bg-zinc-100 text-zinc-600"}` }, "View only")), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-4" }, PLAN_FIELDS.map((f) => /* @__PURE__ */ React.createElement("div", { key: f.id }, /* @__PURE__ */ React.createElement("label", { className: "block text-xs font-semibold mb-1" }, f.label, " ", /* @__PURE__ */ React.createElement("span", { className: `font-normal ${muted}` }, "(", f.unit === "$k" ? `${CUR.code} k` : f.unit, ")")), /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "number",
@@ -1014,7 +1082,7 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
       className: `${inputCls} disabled:opacity-60`,
       placeholder: "0"
     }
-  ), /* @__PURE__ */ React.createElement("div", { className: `text-[11px] mt-1 ${muted}` }, f.id === "revenueK" && draftRevenue > 0 ? `\u2248 ${money(draftRevenue / 3)} per month \xB7 ` : "", f.hint)))), /* @__PURE__ */ React.createElement("div", { className: "mt-4" }, /* @__PURE__ */ React.createElement("label", { className: "block text-xs font-semibold mb-1" }, "How I will hit it ", /* @__PURE__ */ React.createElement("span", { className: `font-normal ${muted}` }, "(plan / notes)")), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("div", { className: `text-[11px] mt-1 ${muted}` }, f.id === "revenueK" && draftRevenue > 0 ? `\u2248 ${CUR.sym}${Math.round(draftRevenue / 3 * 10) / 10}k per month \xB7 ` : "", f.hint)))), /* @__PURE__ */ React.createElement("div", { className: "mt-4" }, /* @__PURE__ */ React.createElement("label", { className: "block text-xs font-semibold mb-1" }, "How I will hit it ", /* @__PURE__ */ React.createElement("span", { className: `font-normal ${muted}` }, "(plan / notes)")), /* @__PURE__ */ React.createElement(
     "textarea",
     {
       rows: 3,
@@ -1038,7 +1106,7 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
     const target = savedPlan[f.id] || 0;
     const val = actual[f.id] || 0;
     const pct = target > 0 ? Math.round(val / target * 100) : 0;
-    return /* @__PURE__ */ React.createElement("div", { key: f.id }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between text-xs mb-1.5" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, f.label), /* @__PURE__ */ React.createElement("span", { className: `tabular-nums ${muted}` }, f.unit === "$k" ? `${money(val)}` : val, " of ", target > 0 ? f.unit === "$k" ? `${money(target)}` : target : "no target", target > 0 ? ` \xB7 ${pct}%` : "")), /* @__PURE__ */ React.createElement("div", { className: `h-2 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", { key: f.id }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between text-xs mb-1.5" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, f.label), /* @__PURE__ */ React.createElement("span", { className: `tabular-nums ${muted}` }, f.unit === "$k" ? `${CUR.sym}${val}k` : val, " of ", target > 0 ? f.unit === "$k" ? `${CUR.sym}${target}k` : target : "no target", target > 0 ? ` \xB7 ${pct}%` : "")), /* @__PURE__ */ React.createElement("div", { className: `h-2 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement(
       "div",
       {
         className: "h-full rounded-full transition-all duration-300",
@@ -1057,9 +1125,9 @@ function MyTargetsView({ reps, deals, me, isManager, dark, onSavePlan, onCreateP
         className: `border-b last:border-0 ${dark ? "border-zinc-800" : "border-[#F1F3F0]"} ${isManager || !me ? "cursor-pointer" : ""} ${r.id === targetRep.id ? dark ? "bg-zinc-900/60" : "bg-[#F7F9F6]" : ""}`
       },
       /* @__PURE__ */ React.createElement("td", { className: "py-2.5 pr-3 font-medium" }, r.name),
-      /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-3 text-right tabular-nums" }, p ? `${money(p.revenueK)}` : "\u2014"),
+      /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-3 text-right tabular-nums" }, p ? `${CUR.sym}${p.revenueK}k` : "\u2014"),
       /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-3 text-right tabular-nums" }, p ? p.deals : "\u2014"),
-      /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-3 text-right tabular-nums" }, p ? `${money(p.pipelineK)}` : "\u2014"),
+      /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-3 text-right tabular-nums" }, p ? `${CUR.sym}${p.pipelineK}k` : "\u2014"),
       /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-3 text-right tabular-nums" }, p ? p.meetings : "\u2014"),
       /* @__PURE__ */ React.createElement("td", { className: "py-2.5 pl-3 text-right" }, /* @__PURE__ */ React.createElement("span", { className: `px-2 py-0.5 rounded-full text-[11px] font-medium ${p ? "bg-[#8BE0B0]/25 text-[#2B875E]" : dark ? "bg-zinc-800 text-zinc-400" : "bg-zinc-100 text-zinc-500"}` }, p ? "Planned" : "Not planned"))
     );
@@ -1081,7 +1149,7 @@ function ActivityView({ reps, deals, repsById, onSelectRep, onAddRep, dark }) {
   }
   return /* @__PURE__ */ React.createElement("div", { className: "flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 animate-fade-up" }, /* @__PURE__ */ React.createElement("div", { className: `lg:col-span-7 rounded-2xl border p-5 sm:p-6 ${dark ? "bg-[#181919] border-zinc-800 text-zinc-100" : "bg-white border-[#E6E8E5] text-[#141514]"}` }, /* @__PURE__ */ React.createElement("div", { className: "mb-4" }, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Activity Output by Account Executive"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, "Calls, emails, demos, and won deals logged")), /* @__PURE__ */ React.createElement("div", { className: "overflow-x-auto" }, /* @__PURE__ */ React.createElement("table", { className: "w-full text-left border-collapse" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { className: `border-b text-[11px] uppercase tracking-wider ${dark ? "border-zinc-800 text-zinc-400" : "border-[#ECEEED] text-zinc-400"}` }, /* @__PURE__ */ React.createElement("th", { className: "py-2 pr-3 font-medium" }, "Rep"), /* @__PURE__ */ React.createElement("th", { className: "py-2 px-2.5 font-medium text-right" }, "Calls"), /* @__PURE__ */ React.createElement("th", { className: "py-2 px-2.5 font-medium text-right" }, "Emails"), /* @__PURE__ */ React.createElement("th", { className: "py-2 px-2.5 font-medium text-right" }, "Demos"), /* @__PURE__ */ React.createElement("th", { className: "py-2 pl-2.5 font-medium text-right" }, "Won Deals"))), /* @__PURE__ */ React.createElement("tbody", { className: `divide-y text-[13px] ${dark ? "divide-zinc-800/80" : "divide-[#F1F2F1]"}` }, reps.map((rep) => /* @__PURE__ */ React.createElement("tr", { key: rep.id, onClick: () => onSelectRep(rep), className: `cursor-pointer ${dark ? "hover:bg-zinc-800/60" : "hover:bg-[#F8F9F7]"}` }, /* @__PURE__ */ React.createElement("td", { className: "py-2.5 pr-3" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2.5" }, /* @__PURE__ */ React.createElement(Avatar, { name: rep.name, initials: rep.initials, avatarBg: rep.avatarBg, sizeClass: "w-7 h-7 text-[11px]" }), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, rep.name))), /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-2.5 text-right tabular-nums" }, rep.calls || 0), /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-2.5 text-right tabular-nums" }, rep.emails || 0), /* @__PURE__ */ React.createElement("td", { className: "py-2.5 px-2.5 text-right tabular-nums font-semibold text-[#2B875E]" }, rep.demos || 0), /* @__PURE__ */ React.createElement("td", { className: "py-2.5 pl-2.5 text-right tabular-nums font-medium" }, rep.wonCount))))))), /* @__PURE__ */ React.createElement("div", { className: `lg:col-span-5 rounded-2xl border p-5 sm:p-6 ${dark ? "bg-[#181919] border-zinc-800 text-zinc-100" : "bg-white border-[#E6E8E5] text-[#141514]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Recent Deal Activity"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, "Live workspace log")), /* @__PURE__ */ React.createElement("span", { className: "inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]" }, /* @__PURE__ */ React.createElement("span", { className: "w-1.5 h-1.5 rounded-full bg-[#44B684]" }), "Synced")), deals.length === 0 ? /* @__PURE__ */ React.createElement("div", { className: "py-10 text-center text-xs text-zinc-400" }, "No deals logged yet. Create a deal via ", /* @__PURE__ */ React.createElement("strong", null, "+ Create"), " to see live updates here.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, deals.slice(0, 5).map((deal) => {
     const owner = repsById[deal.ownerId];
-    return /* @__PURE__ */ React.createElement("div", { key: deal.id, className: `p-3 rounded-xl border ${dark ? "bg-zinc-900/70 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-start gap-3" }, /* @__PURE__ */ React.createElement(Avatar, { name: (owner == null ? void 0 : owner.name) || "Acacia Rep", initials: (owner == null ? void 0 : owner.initials) || "AC", sizeClass: "w-8 h-8 text-xs" }), /* @__PURE__ */ React.createElement("div", { className: "text-xs leading-relaxed flex-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, (owner == null ? void 0 : owner.name) || "Unassigned"), " ", /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "updated"), " ", /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, deal.company, " (", money(deal.valueK), ")"), /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mt-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]" }, deal.stage), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] text-zinc-400" }, deal.closeDate || "Active")))));
+    return /* @__PURE__ */ React.createElement("div", { key: deal.id, className: `p-3 rounded-xl border ${dark ? "bg-zinc-900/70 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-start gap-3" }, /* @__PURE__ */ React.createElement(Avatar, { name: owner?.name || "Acacia Rep", initials: owner?.initials || "AC", sizeClass: "w-8 h-8 text-xs" }), /* @__PURE__ */ React.createElement("div", { className: "text-xs leading-relaxed flex-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, owner?.name || "Unassigned"), " ", /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "updated"), " ", /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, deal.company, " (", CUR.sym, deal.valueK, "k)"), /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mt-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]" }, deal.stage), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] text-zinc-400" }, deal.closeDate || "Active")))));
   }))));
 }
 function OverviewModule({ reps, deals, companies, onNavigate, onSelectRep, onOpenCreate, dark }) {
@@ -1120,11 +1188,11 @@ function OverviewModule({ reps, deals, companies, onNavigate, onSelectRep, onOpe
   }));
   const maxStageK = Math.max(100, ...stageBreakdown.map((s) => s.totalK));
   return /* @__PURE__ */ React.createElement("div", { className: "flex-1 flex flex-col gap-5 animate-fade-up" }, /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" }, [
-    { label: "Total ARR & Bookings", value: `${money(totalArrK)}`, delta: `${closedWonDeals.length} won deals` },
-    { label: "Open Pipeline", value: `${money(openPipelineK)}`, delta: `${openDeals.length} active opps` },
-    { label: "Pipeline Coverage", value: `${coverage}x`, delta: totalQuotaK > 0 ? `vs ${money(totalQuotaK)} quota` : "Add quota targets" },
+    { label: "Total ARR & Bookings", value: `${CUR.sym}${totalArrK}k`, delta: `${closedWonDeals.length} won deals` },
+    { label: "Open Pipeline", value: `${CUR.sym}${openPipelineK}k`, delta: `${openDeals.length} active opps` },
+    { label: "Pipeline Coverage", value: `${coverage}x`, delta: totalQuotaK > 0 ? `vs ${CUR.sym}${totalQuotaK}k quota` : "Add quota targets" },
     { label: "Account Executives", value: `${reps.length}`, delta: `${companies.length} active accounts` }
-  ].map((kpi) => /* @__PURE__ */ React.createElement("div", { key: kpi.label, className: `rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-medium text-zinc-400" }, kpi.label), /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mt-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-2xl font-bold tracking-tight tabular-nums" }, kpi.value), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]" }, kpi.delta))))), /* @__PURE__ */ React.createElement("div", { className: "flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5" }, /* @__PURE__ */ React.createElement("div", { className: `lg:col-span-8 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Pipeline Distribution by Stage"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, "Live value across active funnel stages (", CUR.code, ")")), /* @__PURE__ */ React.createElement(
+  ].map((kpi) => /* @__PURE__ */ React.createElement("div", { key: kpi.label, className: `rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-medium text-zinc-400" }, kpi.label), /* @__PURE__ */ React.createElement("div", { className: "flex items-baseline justify-between mt-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-2xl font-bold tracking-tight tabular-nums" }, kpi.value), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#2B875E]" }, kpi.delta))))), /* @__PURE__ */ React.createElement("div", { className: "flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5" }, /* @__PURE__ */ React.createElement("div", { className: `lg:col-span-8 rounded-2xl border p-5 sm:p-6 flex flex-col justify-between ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Pipeline Distribution by Stage"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, "Live value across active funnel stages (", CUR.code, " k)")), /* @__PURE__ */ React.createElement(
     "button",
     {
       type: "button",
@@ -1133,7 +1201,7 @@ function OverviewModule({ reps, deals, companies, onNavigate, onSelectRep, onOpe
     },
     /* @__PURE__ */ React.createElement("span", null, "Open Pipeline"),
     /* @__PURE__ */ React.createElement(Icons.ArrowRight, null)
-  )), /* @__PURE__ */ React.createElement("div", { className: "w-full pt-2 space-y-3.5" }, stageBreakdown.map((item) => /* @__PURE__ */ React.createElement("div", { key: item.stage }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between text-xs mb-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, item.stage, " ", /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400 font-normal" }, "(", item.count, ")")), /* @__PURE__ */ React.createElement("span", { className: "font-bold tabular-nums" }, money(item.totalK))), /* @__PURE__ */ React.createElement("div", { className: `w-full h-2.5 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement(
+  )), /* @__PURE__ */ React.createElement("div", { className: "w-full pt-2 space-y-3.5" }, stageBreakdown.map((item) => /* @__PURE__ */ React.createElement("div", { key: item.stage }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between text-xs mb-1" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, item.stage, " ", /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400 font-normal" }, "(", item.count, ")")), /* @__PURE__ */ React.createElement("span", { className: "font-bold tabular-nums" }, CUR.sym, item.totalK, "k")), /* @__PURE__ */ React.createElement("div", { className: `w-full h-2.5 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement(
     "div",
     {
       className: "h-full rounded-full transition-all duration-500",
@@ -1150,7 +1218,7 @@ function OverviewModule({ reps, deals, companies, onNavigate, onSelectRep, onOpe
       className: "px-3 py-1.5 rounded-full bg-[#141514] text-white text-xs font-medium cursor-pointer"
     },
     "Inspect"
-  ))) : /* @__PURE__ */ React.createElement("div", { className: `rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold mb-1" }, "No Account Executives Yet"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mb-3" }, "Add sales reps to populate the leaderboard."), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => onOpenCreate("Add Rep"), className: "px-3 py-1.5 rounded-full bg-[#141514] text-white text-xs font-medium cursor-pointer" }, "+ Add Rep")), /* @__PURE__ */ React.createElement("div", { className: `flex-1 rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-3" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-semibold" }, "Recent Closed Wins"), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => onNavigate("Deals Pipeline"), className: "text-xs text-zinc-400 hover:underline cursor-pointer" }, "Pipeline")), closedWonDeals.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 py-4" }, "No closed-won deals recorded yet.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5" }, closedWonDeals.slice(0, 3).map((d) => /* @__PURE__ */ React.createElement("div", { key: d.id, className: `flex items-center justify-between p-2.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", { className: "min-w-0" }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold truncate" }, d.company), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400 truncate" }, d.title)), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold text-[#2B875E] bg-[#EAF8F1] px-2.5 py-0.5 rounded-full tabular-nums" }, money(d.valueK)))))))));
+  ))) : /* @__PURE__ */ React.createElement("div", { className: `rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold mb-1" }, "No Account Executives Yet"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mb-3" }, "Add sales reps to populate the leaderboard."), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => onOpenCreate("Add Rep"), className: "px-3 py-1.5 rounded-full bg-[#141514] text-white text-xs font-medium cursor-pointer" }, "+ Add Rep")), /* @__PURE__ */ React.createElement("div", { className: `flex-1 rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-3" }, /* @__PURE__ */ React.createElement("span", { className: "text-sm font-semibold" }, "Recent Closed Wins"), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => onNavigate("Deals Pipeline"), className: "text-xs text-zinc-400 hover:underline cursor-pointer" }, "Pipeline")), closedWonDeals.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 py-4" }, "No closed-won deals recorded yet.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5" }, closedWonDeals.slice(0, 3).map((d) => /* @__PURE__ */ React.createElement("div", { key: d.id, className: `flex items-center justify-between p-2.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", { className: "min-w-0" }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold truncate" }, d.company), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400 truncate" }, d.title)), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold text-[#2B875E] bg-[#EAF8F1] px-2.5 py-0.5 rounded-full tabular-nums" }, CUR.sym, d.valueK, "k"))))))));
 }
 function NotificationsModule({ notifications, onMarkAllRead, onToggleRead, onDismiss, onOpenRep, dark }) {
   const [filter, setFilter] = useState("All");
@@ -1304,6 +1372,7 @@ function CompaniesModule({ companies, repsById, onSelectCompany, onOpenCreate, d
     );
   }
   const filtered = companies.filter((c) => tierFilter === "All" || c.tier === tierFilter);
+  const boughtCount = companies.filter((c) => c.fromBooks).length;
   return /* @__PURE__ */ React.createElement("div", { className: `flex-1 rounded-2xl border p-5 sm:p-7 animate-fade-up flex flex-col ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center justify-between gap-3 mb-5" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-1.5" }, ["All", "Enterprise", "Mid-Market", "Growth"].map((tier) => /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -1322,7 +1391,7 @@ function CompaniesModule({ companies, repsById, onSelectCompany, onOpenCreate, d
     },
     /* @__PURE__ */ React.createElement(Icons.Plus, { className: "w-3.5 h-3.5" }),
     /* @__PURE__ */ React.createElement("span", null, "Add Company")
-  )), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" }, filtered.map((co) => {
+  )), boughtCount > 0 && /* @__PURE__ */ React.createElement("div", { className: "text-xs text-zinc-400 mb-4" }, boughtCount, " compan", boughtCount === 1 ? "y" : "ies", " with invoices from Acacia Books. Foreign-currency customers show their own currency and the converted ", CUR.code, " amount."), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" }, filtered.map((co) => {
     const owner = repsById[co.ownerId];
     return /* @__PURE__ */ React.createElement(
       "button",
@@ -1333,13 +1402,16 @@ function CompaniesModule({ companies, repsById, onSelectCompany, onOpenCreate, d
         className: `text-left p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${dark ? "bg-zinc-900/70 border-zinc-800 hover:border-zinc-700" : "bg-[#FAFBF9] border-[#ECEEED] hover:border-zinc-300"}`
       },
       /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between gap-2 mb-2" }, /* @__PURE__ */ React.createElement("span", { className: `text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full ${co.tier === "Enterprise" ? "bg-[#141514] text-white" : "bg-[#EAF8F1] text-[#2B875E]"}` }, co.tier), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-semibold text-[#2B875E] tabular-nums" }, co.health, "% health")), /* @__PURE__ */ React.createElement("div", { className: "text-sm font-bold" }, co.name), /* @__PURE__ */ React.createElement("div", { className: "text-xs text-zinc-400 mt-0.5" }, co.industry || "General")),
-      /* @__PURE__ */ React.createElement("div", { className: "mt-4 pt-3 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "text-[10.5px] text-zinc-400" }, "Annual Recurring Rev"), /* @__PURE__ */ React.createElement("div", { className: "text-xs font-bold tabular-nums" }, money(co.arrK), " ARR")), owner && /* @__PURE__ */ React.createElement(Avatar, { name: owner.name, initials: owner.initials, sizeClass: "w-7 h-7 text-[10px]" }))
+      co.fromBooks && /* @__PURE__ */ React.createElement("div", { className: "mt-3 text-[11px] text-zinc-500 space-y-0.5" }, /* @__PURE__ */ React.createElement("div", { className: "font-semibold text-[#2B875E] tabular-nums" }, "Bought ", CUR.sym, fmtNum(co.boughtBase, 0), " \xB7 ", co.invoiceList.length, " invoice", co.invoiceList.length === 1 ? "" : "s"), co.currencies.filter((c) => c.code !== CUR.code).map((c) => /* @__PURE__ */ React.createElement("div", { key: c.code, className: "tabular-nums text-zinc-400" }, c.code, " ", fmtNum(c.original, 2), " \u2192 ", CUR.sym, fmtNum(c.base, 0))), co.balanceBase > 0.5 && /* @__PURE__ */ React.createElement("div", { className: "text-amber-600 tabular-nums" }, "Owes ", CUR.sym, fmtNum(co.balanceBase, 0))),
+      /* @__PURE__ */ React.createElement("div", { className: "mt-4 pt-3 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "text-[10.5px] text-zinc-400" }, co.fromBooks && co.industry === "Customer from Acacia Books" ? "Total invoiced" : "Annual Recurring Rev"), /* @__PURE__ */ React.createElement("div", { className: "text-xs font-bold tabular-nums" }, CUR.sym, co.arrK, "k", co.fromBooks && co.industry === "Customer from Acacia Books" ? "" : " ARR")), owner && /* @__PURE__ */ React.createElement(Avatar, { name: owner.name, initials: owner.initials, sizeClass: "w-7 h-7 text-[10px]" }))
     );
   })));
 }
-function DealsPipelineModule({ deals, repsById, onAdvanceStage, onOpenCreate, dark }) {
+function DealsPipelineModule({ deals, invoices = [], repsById, onAdvanceStage, onOpenCreate, dark }) {
   const stages = ["Discovery", "Qualification", "Proposal", "Negotiation", "Closed Won"];
-  if (deals.length === 0) {
+  const openInvoices = invoices.filter((i) => !i.isPaid);
+  const openInvoiceK = openInvoices.reduce((sum, i) => sum + i.balance / 1e3, 0);
+  if (deals.length === 0 && invoices.length === 0) {
     return /* @__PURE__ */ React.createElement(
       EmptyStateCard,
       {
@@ -1352,7 +1424,7 @@ function DealsPipelineModule({ deals, repsById, onAdvanceStage, onOpenCreate, da
       }
     );
   }
-  return /* @__PURE__ */ React.createElement("div", { className: "flex-1 flex flex-col min-h-0 animate-fade-up" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", { className: "text-xs text-zinc-400" }, "Total pipeline value:", " ", /* @__PURE__ */ React.createElement("span", { className: `font-bold ${dark ? "text-white" : "text-[#141514]"}` }, money(deals.reduce((sum, d) => sum + d.valueK, 0))), " ", "across ", deals.length, " active deals"), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "flex-1 flex flex-col min-h-0 animate-fade-up" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-4" }, /* @__PURE__ */ React.createElement("div", { className: "text-xs text-zinc-400" }, "Total pipeline value:", " ", /* @__PURE__ */ React.createElement("span", { className: `font-bold ${dark ? "text-white" : "text-[#141514]"}` }, CUR.sym, Math.round(deals.reduce((sum, d) => sum + d.valueK, 0) + openInvoiceK), "k"), " ", "across ", deals.length, " deal", deals.length === 1 ? "" : "s", invoices.length > 0 && ` + ${invoices.length} Books invoice${invoices.length === 1 ? "" : "s"} (${openInvoices.length} awaiting payment)`), /* @__PURE__ */ React.createElement(
     "button",
     {
       type: "button",
@@ -1363,15 +1435,35 @@ function DealsPipelineModule({ deals, repsById, onAdvanceStage, onOpenCreate, da
     /* @__PURE__ */ React.createElement("span", null, "Add Deal")
   )), /* @__PURE__ */ React.createElement("div", { className: "flex-1 grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3.5 min-h-0 overflow-x-auto" }, stages.map((stage, stageIdx) => {
     const stageDeals = deals.filter((d) => d.stage === stage);
-    const stageTotal = stageDeals.reduce((sum, d) => sum + d.valueK, 0);
+    const stageInvoices = invoices.filter((i) => invoiceStage(i) === stage);
+    const stageTotal = Math.round(
+      stageDeals.reduce((sum, d) => sum + d.valueK, 0) + stageInvoices.reduce((sum, i) => sum + (stage === "Closed Won" ? i.total : i.balance) / 1e3, 0)
+    );
     return /* @__PURE__ */ React.createElement(
       "div",
       {
         key: stage,
         className: `rounded-2xl border p-3.5 flex flex-col min-h-[320px] ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}`
       },
-      /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between pb-2.5 mb-3 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: `w-2 h-2 rounded-full ${stage === "Closed Won" ? "bg-[#44B684]" : "bg-zinc-400"}` }), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold" }, stage), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] text-zinc-400" }, "(", stageDeals.length, ")")), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums" }, money(stageTotal))),
-      /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5 flex-1 overflow-y-auto" }, stageDeals.map((deal) => {
+      /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between pb-2.5 mb-3 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: `w-2 h-2 rounded-full ${stage === "Closed Won" ? "bg-[#44B684]" : "bg-zinc-400"}` }), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold" }, stage), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] text-zinc-400" }, "(", stageDeals.length + stageInvoices.length, ")")), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums" }, CUR.sym, stageTotal, "k")),
+      /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5 flex-1 overflow-y-auto" }, stageInvoices.map((inv) => {
+        const foreign = inv.currency !== inv.baseCurrency;
+        const overdue = invoiceOverdue(inv);
+        const shown = inv.isPaid ? inv.total : inv.balance;
+        const shownOrig = inv.isPaid ? inv.totalOriginal : inv.balanceOriginal;
+        return /* @__PURE__ */ React.createElement(
+          "div",
+          {
+            key: `inv-${inv.id}`,
+            className: `p-3 rounded-xl border transition-colors ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}`
+          },
+          /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold leading-snug" }, inv.customer || "Unknown customer"), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums text-[#2B875E] shrink-0 text-right" }, foreign ? fmtInvMoney(shownOrig, inv.currency, false) : fmtInvMoney(shown, inv.currency, true))),
+          /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between gap-2 mt-0.5" }, /* @__PURE__ */ React.createElement("span", { className: "text-[11px] text-zinc-400" }, "Invoice ", inv.number || "\u2014"), foreign && /* @__PURE__ */ React.createElement("span", { className: "text-[10.5px] text-zinc-400 tabular-nums" }, "\u2248 ", fmtInvMoney(shown, inv.currency, true))),
+          inv.items.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "text-[10.5px] text-zinc-400 mt-1 truncate", title: inv.items.join(", ") }, inv.items.join(", "), inv.itemCount > inv.items.length ? ` +${inv.itemCount - inv.items.length}` : ""),
+          /* @__PURE__ */ React.createElement("div", { className: "text-[10.5px] text-zinc-400 mt-1 tabular-nums" }, "Total ", foreign ? `${fmtInvMoney(inv.totalOriginal, inv.currency, false)} (\u2248 ${fmtInvMoney(inv.total, inv.currency, true)})` : fmtInvMoney(inv.total, inv.currency, true), !inv.isPaid && inv.paid > 0 && ` \xB7 paid ${foreign ? fmtInvMoney(inv.paidOriginal, inv.currency, false) : fmtInvMoney(inv.paid, inv.currency, true)}`),
+          /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mt-3 pt-2 border-t border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-[10.5px] text-zinc-400" }, inv.date || "", inv.salesPerson ? ` \xB7 ${inv.salesPerson}` : ""), /* @__PURE__ */ React.createElement("span", { className: `text-[10px] font-semibold px-2 py-0.5 rounded-full ${inv.isPaid ? "bg-[#EAF8F1] text-[#2B875E]" : overdue ? "bg-red-100 text-red-700" : "bg-zinc-200/70 text-zinc-600"}` }, overdue ? "Overdue" : inv.status))
+        );
+      }), stageDeals.map((deal) => {
         const owner = repsById[deal.ownerId];
         return /* @__PURE__ */ React.createElement(
           "div",
@@ -1379,7 +1471,7 @@ function DealsPipelineModule({ deals, repsById, onAdvanceStage, onOpenCreate, da
             key: deal.id,
             className: `p-3 rounded-xl border transition-colors ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}`
           },
-          /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold leading-snug" }, deal.company), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums text-[#2B875E] shrink-0" }, money(deal.valueK))),
+          /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold leading-snug" }, deal.company), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums text-[#2B875E] shrink-0" }, CUR.sym, deal.valueK, "k")),
           /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400 mt-0.5" }, deal.title),
           /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mt-3 pt-2 border-t border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-1.5" }, owner && /* @__PURE__ */ React.createElement(Avatar, { name: owner.name, initials: owner.initials, sizeClass: "w-5 h-5 text-[9px]" }), /* @__PURE__ */ React.createElement("span", { className: "text-[10.5px] text-zinc-400" }, deal.closeDate || `${deal.prob}% prob`)), stageIdx < stages.length - 1 && /* @__PURE__ */ React.createElement(
             "button",
@@ -1437,13 +1529,13 @@ function SalesAnalyticsModule({ reps, deals, onOpenCreate, dark }) {
     winRate: item.count > 0 ? Math.round(item.winRateSum / item.count) : 0
   }));
   return /* @__PURE__ */ React.createElement("div", { className: "flex-1 flex flex-col gap-5 animate-fade-up" }, /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-3 gap-4" }, [
-    { label: "Total Closed Bookings", value: `${money(totalBookingsK)}`, sub: `${totalWonCount} closed-won deals` },
-    { label: "Average Deal Size (ACV)", value: `${money(avgAcvK)}`, sub: "Computed from closed wins" },
+    { label: "Total Closed Bookings", value: `${CUR.sym}${totalBookingsK}k`, sub: `${totalWonCount} closed-won deals` },
+    { label: "Average Deal Size (ACV)", value: `${CUR.sym}${avgAcvK}k`, sub: "Computed from closed wins" },
     { label: "Blended Team Win Rate", value: `${blendedWinRate}%`, sub: `Across ${reps.length} Account Executives` }
-  ].map((m) => /* @__PURE__ */ React.createElement("div", { key: m.label, className: `rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-xs text-zinc-400" }, m.label), /* @__PURE__ */ React.createElement("div", { className: "text-2xl font-bold mt-1.5 tabular-nums" }, m.value), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-[#2B875E] font-medium mt-1" }, m.sub)))), /* @__PURE__ */ React.createElement("div", { className: "flex-1 grid grid-cols-1 lg:grid-cols-2 gap-5" }, /* @__PURE__ */ React.createElement("div", { className: `rounded-2xl border p-5 sm:p-6 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Win Rate & Bookings by Region"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5 mb-5" }, "Aggregated from your Account Executives"), regionList.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400" }, "Add Account Executives with region assignments to view regional analytics.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-4" }, regionList.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.region }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between text-xs mb-1.5" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, r.region, " Territory"), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400 tabular-nums" }, money(r.bookingsK), " \xB7 ", /* @__PURE__ */ React.createElement("strong", { className: dark ? "text-white" : "text-[#141514]" }, r.winRate, "%"), " win rate")), /* @__PURE__ */ React.createElement("div", { className: `w-full h-2.5 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement("div", { className: "h-full rounded-full bg-[#8BE0B0]", style: { width: `${Math.min(100, r.winRate * 2)}%` } })))))), /* @__PURE__ */ React.createElement("div", { className: `rounded-2xl border p-5 sm:p-6 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Pipeline Funnel Summary"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5 mb-5" }, "Active deal breakdown across stages"), deals.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400" }, "Create deals in Deals Pipeline to view funnel conversion metrics.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, ["Discovery", "Qualification", "Proposal", "Negotiation", "Closed Won"].map((st) => {
+  ].map((m) => /* @__PURE__ */ React.createElement("div", { key: m.label, className: `rounded-2xl border p-5 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-xs text-zinc-400" }, m.label), /* @__PURE__ */ React.createElement("div", { className: "text-2xl font-bold mt-1.5 tabular-nums" }, m.value), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-[#2B875E] font-medium mt-1" }, m.sub)))), /* @__PURE__ */ React.createElement("div", { className: "flex-1 grid grid-cols-1 lg:grid-cols-2 gap-5" }, /* @__PURE__ */ React.createElement("div", { className: `rounded-2xl border p-5 sm:p-6 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Win Rate & Bookings by Region"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5 mb-5" }, "Aggregated from your Account Executives"), regionList.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400" }, "Add Account Executives with region assignments to view regional analytics.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-4" }, regionList.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.region }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between text-xs mb-1.5" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, r.region, " Territory"), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400 tabular-nums" }, CUR.sym, r.bookingsK, "k \xB7 ", /* @__PURE__ */ React.createElement("strong", { className: dark ? "text-white" : "text-[#141514]" }, r.winRate, "%"), " win rate")), /* @__PURE__ */ React.createElement("div", { className: `w-full h-2.5 rounded-full overflow-hidden ${dark ? "bg-zinc-800" : "bg-[#EEF0EF]"}` }, /* @__PURE__ */ React.createElement("div", { className: "h-full rounded-full bg-[#8BE0B0]", style: { width: `${Math.min(100, r.winRate * 2)}%` } })))))), /* @__PURE__ */ React.createElement("div", { className: `rounded-2xl border p-5 sm:p-6 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("h2", { className: "text-base font-semibold tracking-tight" }, "Pipeline Funnel Summary"), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5 mb-5" }, "Active deal breakdown across stages"), deals.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400" }, "Create deals in Deals Pipeline to view funnel conversion metrics.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-3" }, ["Discovery", "Qualification", "Proposal", "Negotiation", "Closed Won"].map((st) => {
     const stDeals = deals.filter((d) => d.stage === st);
     const sumK = stDeals.reduce((s, d) => s + d.valueK, 0);
-    return /* @__PURE__ */ React.createElement("div", { key: st, className: `p-3 rounded-xl border flex items-center justify-between ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold" }, st), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, stDeals.length, " opportunities")), /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold tabular-nums" }, money(sumK)));
+    return /* @__PURE__ */ React.createElement("div", { key: st, className: `p-3 rounded-xl border flex items-center justify-between ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold" }, st), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, stDeals.length, " opportunities")), /* @__PURE__ */ React.createElement("span", { className: "text-sm font-bold tabular-nums" }, CUR.sym, sumK, "k"));
   })))));
 }
 function EmailPerformanceModule({ sequences, onToggleSequence, onOpenCreate, dark }) {
@@ -1502,14 +1594,14 @@ function ReportsModule({ reps, deals, companies, onRunReport, onExportCsv, dark 
       id: "rep-pipeline",
       title: "Active Deals Pipeline Audit",
       category: "Pipeline Hygiene",
-      rows: `${deals.length} Deals \xB7 ${money(deals.reduce((s, d) => s + d.valueK, 0))} Total`,
+      rows: `${deals.length} Deals \xB7 ${CUR.sym}${deals.reduce((s, d) => s + d.valueK, 0)}k Total`,
       summary: "Exports all active opportunities across Discovery, Qualification, Proposal, Negotiation, and Closed Won."
     },
     {
       id: "rep-accounts",
       title: "Account Portfolio & ARR Ledger",
       category: "Executive",
-      rows: `${companies.length} Companies \xB7 ${money(companies.reduce((s, c) => s + (c.arrK || 0), 0))} ARR`,
+      rows: `${companies.length} Companies \xB7 ${CUR.sym}${companies.reduce((s, c) => s + (c.arrK || 0), 0)}k ARR`,
       summary: "Summarizes active customer accounts, industry segments, health scores, and annual recurring revenue."
     }
   ];
@@ -1748,7 +1840,7 @@ function DetailDrawer({ drawerState, repsById, deals, onDeleteRep, onClose, dark
   return /* @__PURE__ */ React.createElement("div", { className: "fixed inset-0 z-50 flex justify-end" }, /* @__PURE__ */ React.createElement("div", { onClick: onClose, className: "fixed inset-0 bg-black/25 backdrop-blur-[1px]" }), /* @__PURE__ */ React.createElement("aside", { className: `relative z-10 w-full max-w-md h-full overflow-y-auto border-l p-6 shadow-xl animate-drawer-in ${dark ? "bg-[#181919] border-zinc-800 text-zinc-100" : "bg-white border-[#E6E8E5] text-[#141514]"}` }, drawerState.type === "rep" && (() => {
     const { rep, rank } = drawerState;
     const repDeals = deals.filter((d) => d.ownerId === rep.id);
-    return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between gap-4 pb-5 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-3.5" }, /* @__PURE__ */ React.createElement(Avatar, { name: rep.name, initials: rep.initials, avatarBg: rep.avatarBg, sizeClass: "w-12 h-12 text-sm" }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("h3", { className: "text-base font-bold" }, rep.name), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#28825A]" }, "#", rank)), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, rep.role, " \xB7 ", rep.region, " Territory"))), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, className: "p-2 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" }, /* @__PURE__ */ React.createElement(Icons.Close, null))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-2 gap-3 my-5" }, /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Closed Won"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold tabular-nums mt-0.5" }, money(rep.closedWonK))), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Quota Attainment"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold tabular-nums mt-0.5" }, rep.attainment, "%")), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Assigned Quota"), /* @__PURE__ */ React.createElement("div", { className: "text-base font-semibold tabular-nums mt-0.5" }, money(rep.quotaK))), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Win Rate \xB7 Won"), /* @__PURE__ */ React.createElement("div", { className: "text-base font-semibold tabular-nums mt-0.5" }, rep.winRate, "% \xB7 ", rep.wonCount, " deals"))), /* @__PURE__ */ React.createElement("div", { className: "mb-5" }, /* @__PURE__ */ React.createElement("h4", { className: "text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3" }, "Assigned Deals (", repDeals.length, ")"), repDeals.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400" }, "No pipeline deals linked to ", rep.name, " yet.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5" }, repDeals.map((deal) => /* @__PURE__ */ React.createElement("div", { key: deal.id, className: `flex items-center justify-between p-3 rounded-xl border ${dark ? "bg-zinc-900/70 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold" }, deal.company), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400 mt-0.5" }, deal.title, " \xB7 ", deal.stage)), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums text-[#2B875E] bg-[#EAF8F1] px-2.5 py-1 rounded-full" }, money(deal.valueK)))))), /* @__PURE__ */ React.createElement("div", { className: "pt-4 border-t border-zinc-200/70 dark:border-zinc-800 flex justify-end" }, /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between gap-4 pb-5 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-3.5" }, /* @__PURE__ */ React.createElement(Avatar, { name: rep.name, initials: rep.initials, avatarBg: rep.avatarBg, sizeClass: "w-12 h-12 text-sm" }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-2" }, /* @__PURE__ */ React.createElement("h3", { className: "text-base font-bold" }, rep.name), /* @__PURE__ */ React.createElement("span", { className: "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F1] text-[#28825A]" }, "#", rank)), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, rep.role, " \xB7 ", rep.region, " Territory"))), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, className: "p-2 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" }, /* @__PURE__ */ React.createElement(Icons.Close, null))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-2 gap-3 my-5" }, /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Closed Won"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold tabular-nums mt-0.5" }, CUR.sym, rep.closedWonK, "k")), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Quota Attainment"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold tabular-nums mt-0.5" }, rep.attainment, "%")), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Assigned Quota"), /* @__PURE__ */ React.createElement("div", { className: "text-base font-semibold tabular-nums mt-0.5" }, CUR.sym, rep.quotaK, "k")), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Win Rate \xB7 Won"), /* @__PURE__ */ React.createElement("div", { className: "text-base font-semibold tabular-nums mt-0.5" }, rep.winRate, "% \xB7 ", rep.wonCount, " deals"))), /* @__PURE__ */ React.createElement("div", { className: "mb-5" }, /* @__PURE__ */ React.createElement("h4", { className: "text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-3" }, "Assigned Deals (", repDeals.length, ")"), repDeals.length === 0 ? /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400" }, "No pipeline deals linked to ", rep.name, " yet.") : /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5" }, repDeals.map((deal) => /* @__PURE__ */ React.createElement("div", { key: deal.id, className: `flex items-center justify-between p-3 rounded-xl border ${dark ? "bg-zinc-900/70 border-zinc-800" : "bg-[#FAFBF9] border-[#ECEEED]"}` }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-semibold" }, deal.company), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400 mt-0.5" }, deal.title, " \xB7 ", deal.stage)), /* @__PURE__ */ React.createElement("span", { className: "text-xs font-bold tabular-nums text-[#2B875E] bg-[#EAF8F1] px-2.5 py-1 rounded-full" }, CUR.sym, deal.valueK, "k"))))), /* @__PURE__ */ React.createElement("div", { className: "pt-4 border-t border-zinc-200/70 dark:border-zinc-800 flex justify-end" }, /* @__PURE__ */ React.createElement(
       "button",
       {
         type: "button",
@@ -1764,11 +1856,14 @@ function DetailDrawer({ drawerState, repsById, deals, onDeleteRep, onClose, dark
   })(), drawerState.type === "contact" && (() => {
     const { contact } = drawerState;
     const owner = repsById[contact.ownerId];
-    return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between pb-5 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", { className: "text-base font-bold" }, contact.name), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, contact.title, " at ", contact.company)), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, className: "p-2 rounded-lg text-zinc-400 cursor-pointer" }, /* @__PURE__ */ React.createElement(Icons.Close, null))), /* @__PURE__ */ React.createElement("div", { className: "space-y-3 my-5 text-xs" }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Buying Role"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, contact.badge)), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Email"), /* @__PURE__ */ React.createElement("span", { className: "font-medium" }, contact.email)), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Direct Phone"), /* @__PURE__ */ React.createElement("span", { className: "font-medium" }, contact.phone || "\u2014")), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Account Owner"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, (owner == null ? void 0 : owner.name) || "Unassigned"))));
+    return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between pb-5 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", { className: "text-base font-bold" }, contact.name), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, contact.title, " at ", contact.company)), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, className: "p-2 rounded-lg text-zinc-400 cursor-pointer" }, /* @__PURE__ */ React.createElement(Icons.Close, null))), /* @__PURE__ */ React.createElement("div", { className: "space-y-3 my-5 text-xs" }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Buying Role"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, contact.badge)), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Email"), /* @__PURE__ */ React.createElement("span", { className: "font-medium" }, contact.email)), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Direct Phone"), /* @__PURE__ */ React.createElement("span", { className: "font-medium" }, contact.phone || "\u2014")), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Account Owner"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, owner?.name || "Unassigned"))));
   })(), drawerState.type === "company" && (() => {
     const { company } = drawerState;
     const owner = repsById[company.ownerId];
-    return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between pb-5 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", { className: "text-base font-bold" }, company.name), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, company.industry)), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, className: "p-2 rounded-lg text-zinc-400 cursor-pointer" }, /* @__PURE__ */ React.createElement(Icons.Close, null))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-2 gap-3 my-5" }, /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Current ARR"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold mt-0.5" }, money(company.arrK))), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Account Health"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold text-[#2B875E] mt-0.5" }, company.health, "%"))), /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5 text-xs" }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Segment Tier"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, company.tier)), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Owner"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, (owner == null ? void 0 : owner.name) || "Unassigned"))));
+    return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flex items-start justify-between pb-5 border-b border-zinc-200/70 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h3", { className: "text-base font-bold" }, company.name), /* @__PURE__ */ React.createElement("p", { className: "text-xs text-zinc-400 mt-0.5" }, company.industry)), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, className: "p-2 rounded-lg text-zinc-400 cursor-pointer" }, /* @__PURE__ */ React.createElement(Icons.Close, null))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-2 gap-3 my-5" }, /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Current ARR"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold mt-0.5" }, CUR.sym, company.arrK, "k")), /* @__PURE__ */ React.createElement("div", { className: `p-3.5 rounded-xl border ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "text-[11px] text-zinc-400" }, "Account Health"), /* @__PURE__ */ React.createElement("div", { className: "text-lg font-bold text-[#2B875E] mt-0.5" }, company.health, "%"))), /* @__PURE__ */ React.createElement("div", { className: "space-y-2.5 text-xs" }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2 border-b border-zinc-200/60 dark:border-zinc-800" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Segment Tier"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, company.tier)), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between py-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Owner"), /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, owner?.name || "Unassigned"))), company.fromBooks && company.invoiceList && /* @__PURE__ */ React.createElement("div", { className: "mt-5" }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-bold mb-2" }, "Invoices from Acacia Books"), /* @__PURE__ */ React.createElement("div", { className: "space-y-2" }, company.invoiceList.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((inv) => {
+      const foreign = inv.currency !== inv.baseCurrency;
+      return /* @__PURE__ */ React.createElement("div", { key: inv.id, className: `p-3 rounded-xl border text-xs ${dark ? "bg-zinc-900 border-zinc-800" : "bg-[#F7F8F6] border-[#EAECEB]"}` }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "font-semibold" }, inv.number || "Invoice"), /* @__PURE__ */ React.createElement("span", { className: "tabular-nums font-semibold" }, foreign ? fmtInvMoney(inv.totalOriginal, inv.currency, false) : fmtInvMoney(inv.total, inv.currency, true))), /* @__PURE__ */ React.createElement("div", { className: "flex justify-between gap-2 text-zinc-400 mt-0.5" }, /* @__PURE__ */ React.createElement("span", null, inv.date, inv.status ? ` \xB7 ${inv.status}` : ""), foreign && /* @__PURE__ */ React.createElement("span", { className: "tabular-nums" }, "\u2248 ", fmtInvMoney(inv.total, inv.currency, true))), inv.items.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "text-zinc-400 mt-1" }, inv.items.join(", ")));
+    }))));
   })()));
 }
 function App() {
@@ -1797,25 +1892,8 @@ function App() {
   const [empState, setEmpState] = useState("loading");
   const [invoices, setInvoices] = useState([]);
   const [baseCurrency, setBaseCurrency] = useState("KES");
-  const [curData, setCurData] = useState({ rates: {}, list: [] });
-  const [viewPick, setViewPick] = useState(() => {
-    try {
-      return localStorage.getItem(VIEW_CUR_KEY) || "";
-    } catch (e) {
-      return "";
-    }
-  });
-  CUR.code = curData.list.includes(viewPick) ? viewPick : baseCurrency;
-  CUR.rate = CUR.code === baseCurrency ? 1 : curData.rates[CUR.code] || 1;
-  CUR.sym = currencySymbol(CUR.code);
-  const pickCurrency = (code) => {
-    const next = code === baseCurrency ? "" : code;
-    try {
-      localStorage.setItem(VIEW_CUR_KEY, next);
-    } catch (e) {
-    }
-    setViewPick(next);
-  };
+  CUR.code = baseCurrency;
+  CUR.sym = currencySymbol(baseCurrency);
   const loadEmployees = () => {
     const sync = window.AcxTeamSync;
     if (!sync || typeof sync.employees !== "function") {
@@ -1828,10 +1906,7 @@ function App() {
       setEmpState("ok");
     }).catch(() => setEmpState("error"));
     if (typeof sync.currency === "function") {
-      sync.currency().then((c) => {
-        setBaseCurrency(c.base);
-        setCurData({ rates: c.rates || {}, list: c.list || [] });
-      }).catch(() => {
+      sync.currency().then((c) => setBaseCurrency(c.base)).catch(() => {
       });
     }
     if (typeof sync.invoices === "function") {
@@ -1842,7 +1917,11 @@ function App() {
   useEffect(() => {
     loadEmployees();
     window.addEventListener("focus", loadEmployees);
-    return () => window.removeEventListener("focus", loadEmployees);
+    const timer = setInterval(loadEmployees, 3e4);
+    return () => {
+      window.removeEventListener("focus", loadEmployees);
+      clearInterval(timer);
+    };
   }, []);
   const [drawerState, setDrawerState] = useState(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -1871,7 +1950,6 @@ function App() {
     setTimeout(() => setToastMsg(""), 3e3);
   };
   const openCreateModal = (type) => {
-    var _a, _b;
     setFName("");
     setFSecondary("");
     setFEmployeeKey("");
@@ -1883,7 +1961,7 @@ function App() {
     setFWonCount("");
     setFWinRate("");
     setFOwnerId(
-      type === "Create Task" ? myRepId || ((_a = appState.reps[0]) == null ? void 0 : _a.id) || "" : ((_b = appState.reps[0]) == null ? void 0 : _b.id) || ""
+      type === "Create Task" ? myRepId || appState.reps[0]?.id || "" : appState.reps[0]?.id || ""
     );
     setFTeamId("");
     setFStageOrStatus(type === "New Sequence" ? "Active" : "Discovery");
@@ -1987,7 +2065,7 @@ function App() {
         (r) => r.id === repId ? {
           ...r,
           plan: { ...r.plan || {}, [period.key]: entry },
-          quotaK: period.current && plan.revenueK > 0 ? exact(plan.revenueK) : r.quotaK
+          quotaK: period.current && plan.revenueK > 0 ? Math.max(1, Math.round(plan.revenueK)) : r.quotaK
         } : r
       ),
       notifications: [
@@ -1995,7 +2073,7 @@ function App() {
           id: `n-${Date.now()}`,
           category: "Quotas",
           title: `${rep.name} planned ${period.label} targets`,
-          desc: `${money(plan.revenueK)} revenue \xB7 ${plan.deals} deals \xB7 ${money(plan.pipelineK)} new pipeline`,
+          desc: `${CUR.sym}${plan.revenueK}k revenue \xB7 ${plan.deals} deals \xB7 ${CUR.sym}${plan.pipelineK}k new pipeline`,
           time: "Just now",
           unread: true,
           repId
@@ -2041,6 +2119,7 @@ function App() {
     let matchedCount = 0;
     let matchedK = 0;
     invoices.forEach((inv) => {
+      if (!inv.salesPerson) return;
       if (periodRange.from && inv.date && inv.date < periodRange.from) return;
       if (periodRange.to && inv.date && inv.date > periodRange.to) return;
       const { rep, emp, label } = matchInvoiceToRep(inv, appState.reps, employees);
@@ -2062,6 +2141,18 @@ function App() {
     });
     return { byRep, unmatched: Object.values(unmatchedMap), matchedCount, matchedK };
   }, [invoices, employees, appState.reps, periodRange.from, periodRange.to]);
+  const pipelineInvoices = useMemo(() => {
+    return invoices.filter((inv) => {
+      if (!inv.isPaid) return true;
+      if (periodRange.from && inv.date && inv.date < periodRange.from) return false;
+      if (periodRange.to && inv.date && inv.date > periodRange.to) return false;
+      return true;
+    }).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  }, [invoices, periodRange.from, periodRange.to]);
+  const companiesWithBooks = useMemo(
+    () => mergeCompaniesWithInvoices(appState.companies, invoices),
+    [appState.companies, invoices, baseCurrency]
+  );
   const computedReps = useMemo(() => {
     return appState.reps.map((rep) => {
       const pipelineWonK = appState.deals.filter((d) => d.ownerId === rep.id && d.stage === "Closed Won").reduce((s, d) => s + (d.valueK || 0), 0);
@@ -2071,8 +2162,8 @@ function App() {
       const baseQuarterWonK = (rep.closedWonK || 0) + pipelineWonK;
       const baseQuarterQuotaK = rep.quotaK || 100;
       const fromInvoices = invoiceSales.byRep[rep.id] || { k: 0, count: 0 };
-      const closedWonK = exact(baseQuarterWonK * timeframeFactor + fromInvoices.k);
-      const quotaK = Math.max(1e-3, exact(baseQuarterQuotaK * timeframeFactor));
+      const closedWonK = Math.round(baseQuarterWonK * timeframeFactor + fromInvoices.k);
+      const quotaK = Math.max(1, Math.round(baseQuarterQuotaK * timeframeFactor));
       const wonCount = Math.max(pipelineWonCount, Math.round((rep.wonCount || 0) * timeframeFactor)) + fromInvoices.count;
       const attainment = quotaK > 0 ? Math.round(closedWonK / quotaK * 100) : 0;
       return {
@@ -2128,7 +2219,6 @@ function App() {
     setDrawerState({ type: "rep", rep, rank: idx >= 0 ? idx + 1 : 1 });
   };
   const handleQuickCreateSubmit = (e) => {
-    var _a, _b, _c, _d;
     e.preventDefault();
     if (!fName.trim()) return;
     if (createModalType === "Add Rep") {
@@ -2140,8 +2230,8 @@ function App() {
         avatarBg: AVATAR_GRADIENTS[appState.reps.length % AVATAR_GRADIENTS.length],
         role: fSecondary.trim() || "Account Executive",
         region: fRegionOrCategory || "East",
-        quotaK: Math.max(1, fromInput(parseFloat(fQuotaOrValue)) || 500),
-        closedWonK: Math.max(0, fromInput(parseFloat(fClosedWon))),
+        quotaK: Math.max(1, parseFloat(fQuotaOrValue) || 500),
+        closedWonK: Math.max(0, parseFloat(fClosedWon) || 0),
         wonCount: Math.max(0, parseInt(fWonCount, 10) || 0),
         winRate: Math.min(100, Math.max(0, parseInt(fWinRate, 10) || 0)),
         calls: 0,
@@ -2157,7 +2247,7 @@ function App() {
             id: `n-${Date.now()}`,
             category: "Quotas",
             title: `Added ${newRep.name} (${newRep.region})`,
-            desc: `Assigned ${money(newRep.quotaK)} quarterly quota target.`,
+            desc: `Assigned ${CUR.sym}${newRep.quotaK}k quarterly quota target.`,
             time: "Just now",
             unread: true,
             repId: id
@@ -2168,7 +2258,7 @@ function App() {
       setActiveNav("Team Performance");
       showToast(`Added ${newRep.name} to Acacia`);
     } else if (createModalType === "New Deal") {
-      const valK = Math.max(0, fromInput(parseFloat(fQuotaOrValue)));
+      const valK = Math.max(0, parseFloat(fQuotaOrValue) || 0);
       const stage = fStageOrStatus || "Discovery";
       const newDeal = {
         id: `d-${Date.now()}`,
@@ -2177,7 +2267,7 @@ function App() {
         valueK: valK,
         stage,
         prob: stage === "Closed Won" ? 100 : stage === "Negotiation" ? 80 : stage === "Proposal" ? 60 : 30,
-        ownerId: fOwnerId || ((_a = appState.reps[0]) == null ? void 0 : _a.id) || "",
+        ownerId: fOwnerId || appState.reps[0]?.id || "",
         closeDate: fDateOrPhone.trim() || "This Quarter"
       };
       setAppState((prev) => ({
@@ -2187,7 +2277,7 @@ function App() {
           {
             id: `n-${Date.now()}`,
             category: "Deals",
-            title: `Deal created: ${newDeal.company} (${money(newDeal.valueK)})`,
+            title: `Deal created: ${newDeal.company} (${CUR.sym}${newDeal.valueK}k)`,
             desc: `${newDeal.title} added in ${newDeal.stage}.`,
             time: "Just now",
             unread: true,
@@ -2197,7 +2287,7 @@ function App() {
         ]
       }));
       setActiveNav("Deals Pipeline");
-      showToast(`Created deal "${newDeal.company}" (${money(newDeal.valueK)})`);
+      showToast(`Created deal "${newDeal.company}" (${CUR.sym}${newDeal.valueK}k)`);
     } else if (createModalType === "Add Contact") {
       const newContact = {
         id: `c-${Date.now()}`,
@@ -2208,7 +2298,7 @@ function App() {
         phone: "",
         badge: fRegionOrCategory || "Champion",
         lastActivity: "Just now",
-        ownerId: fOwnerId || ((_b = appState.reps[0]) == null ? void 0 : _b.id) || ""
+        ownerId: fOwnerId || appState.reps[0]?.id || ""
       };
       setAppState((prev) => ({
         ...prev,
@@ -2222,9 +2312,9 @@ function App() {
         name: fName.trim(),
         industry: fSecondary.trim() || "Technology",
         tier: fRegionOrCategory || "Enterprise",
-        arrK: Math.max(0, fromInput(parseFloat(fQuotaOrValue))),
+        arrK: Math.max(0, parseFloat(fQuotaOrValue) || 0),
         health: Math.min(100, Math.max(1, parseInt(fWinRate, 10) || 90)),
-        ownerId: fOwnerId || ((_c = appState.reps[0]) == null ? void 0 : _c.id) || ""
+        ownerId: fOwnerId || appState.reps[0]?.id || ""
       };
       setAppState((prev) => ({
         ...prev,
@@ -2239,7 +2329,7 @@ function App() {
         bucket: "Today",
         priority: fRegionOrCategory || "High",
         due: fDateOrPhone.trim() || "Today",
-        ownerId: fOwnerId || ((_d = appState.reps[0]) == null ? void 0 : _d.id) || "",
+        ownerId: fOwnerId || appState.reps[0]?.id || "",
         teamId: fTeamId || "",
         done: false
       };
@@ -2287,17 +2377,17 @@ function App() {
   const handleExportCsv = (report) => {
     let csvContent = "";
     if (report.id === "rep-quota") {
-      csvContent = `Name,Role,Region,Quota (${CUR.code}),Closed Won (${CUR.code}),Attainment (%),Deals Won,Win Rate (%)
+      csvContent = `Name,Role,Region,Quota (${CUR.code} k),Closed Won (${CUR.code} k),Attainment (%),Deals Won,Win Rate (%)
 `;
-      csvContent += computedReps.map((r) => `"${r.name}","${r.role}","${r.region}",${full(r.quotaK)},${full(r.closedWonK)},${r.attainment},${r.wonCount},${r.winRate}`).join("\n");
+      csvContent += computedReps.map((r) => `"${r.name}","${r.role}","${r.region}",${r.quotaK},${r.closedWonK},${r.attainment},${r.wonCount},${r.winRate}`).join("\n");
     } else if (report.id === "rep-pipeline") {
-      csvContent = `Company,Deal Title,Stage,Value (${CUR.code}),Probability (%),Close Date
+      csvContent = `Company,Deal Title,Stage,Value (${CUR.code} k),Probability (%),Close Date
 `;
-      csvContent += appState.deals.map((d) => `"${d.company}","${d.title}","${d.stage}",${full(d.valueK)},${d.prob},"${d.closeDate}"`).join("\n");
+      csvContent += appState.deals.map((d) => `"${d.company}","${d.title}","${d.stage}",${d.valueK},${d.prob},"${d.closeDate}"`).join("\n");
     } else {
-      csvContent = `Company,Industry,Tier,ARR (${CUR.code}),Health (%)
+      csvContent = `Company,Industry,Tier,ARR (${CUR.code} k),Health (%)
 `;
-      csvContent += appState.companies.map((c) => `"${c.name}","${c.industry}","${c.tier}",${full(c.arrK)},${c.health}`).join("\n");
+      csvContent += appState.companies.map((c) => `"${c.name}","${c.industry}","${c.tier}",${c.arrK},${c.health}`).join("\n");
     }
     try {
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -2340,7 +2430,7 @@ function App() {
     const repItems = computedReps.filter((r) => !q || r.name.toLowerCase().includes(q) || (r.region || "").toLowerCase().includes(q)).slice(0, 4).map((r) => ({
       kind: "Rep",
       label: r.name,
-      sub: `${r.region} \xB7 ${money(r.closedWonK)} (${r.attainment}%)`,
+      sub: `${r.region} \xB7 ${CUR.sym}${r.closedWonK}k (${r.attainment}%)`,
       action: () => {
         openRepDrawer(r);
         setShowCommandPalette(false);
@@ -2349,14 +2439,14 @@ function App() {
     const dealItems = appState.deals.filter((d) => !q || d.company.toLowerCase().includes(q) || d.title.toLowerCase().includes(q)).slice(0, 3).map((d) => ({
       kind: "Deal",
       label: `${d.company} \u2014 ${d.title}`,
-      sub: `${d.stage} \xB7 ${money(d.valueK)}`,
+      sub: `${d.stage} \xB7 ${CUR.sym}${d.valueK}k`,
       action: () => {
         setActiveNav("Deals Pipeline");
         setShowCommandPalette(false);
       }
     }));
     return [...repItems, ...dealItems, ...moduleItems].slice(0, 9);
-  }, [commandQuery, computedReps, appState.deals, CUR.code, CUR.rate]);
+  }, [commandQuery, computedReps, appState.deals]);
   const moduleMeta = {
     "Overview": { section: "Workspace", title: "Executive Overview", leaf: "Command Center" },
     "Notifications": { section: "Workspace", title: "Notifications", leaf: `${unreadCount} Unread` },
@@ -2498,16 +2588,6 @@ function App() {
         /* @__PURE__ */ React.createElement(Icons.More, { className: "w-3.5 h-3.5 text-zinc-400 shrink-0" })
       ))
     ), /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0 lg:h-[calc(100vh-32px)] flex flex-col lg:overflow-y-auto pr-0.5" }, /* @__PURE__ */ React.createElement("header", { className: "flex flex-wrap items-center justify-between gap-3 pb-4 shrink-0" }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center gap-1.5 text-xs" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.section), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, moduleMeta.title), /* @__PURE__ */ React.createElement("span", { className: "text-zinc-300" }, "/"), /* @__PURE__ */ React.createElement("span", { className: `font-semibold ${dark ? "text-white" : "text-[#141514]"}` }, moduleMeta.leaf)), /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement(
-      "select",
-      {
-        value: CUR.code,
-        onChange: (e) => pickCurrency(e.target.value),
-        "aria-label": "Currency",
-        title: CUR.code === baseCurrency ? "Books default currency" : `1 ${CUR.code} = ${+CUR.rate.toFixed(6)} ${baseCurrency} (Books rate)`,
-        className: `px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer outline-none ${dark ? "bg-[#181919] border-zinc-800 text-zinc-200" : "bg-white border-[#E5E7E4] text-[#141514]"}`
-      },
-      (curData.list.length ? curData.list : [baseCurrency]).map((c) => /* @__PURE__ */ React.createElement("option", { key: c, value: c }, c))
-    ), /* @__PURE__ */ React.createElement(
       "select",
       {
         value: periodKey,
@@ -2753,7 +2833,7 @@ function App() {
         tab,
         isTabActive && /* @__PURE__ */ React.createElement("span", { className: `absolute left-0 right-0 -bottom-[1px] h-[2px] rounded-full ${dark ? "bg-white" : "bg-[#141514]"}` })
       );
-    })), activeNav === "Team Performance" && (invoiceSales.matchedCount > 0 || invoiceSales.unmatched.length > 0) && /* @__PURE__ */ React.createElement("div", { className: `mb-4 p-3.5 rounded-2xl border text-xs shrink-0 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "font-semibold" }, "Books invoices \xB7 ", timeframe, ": ", invoiceSales.matchedCount, " invoice", invoiceSales.matchedCount === 1 ? "" : "s", ", ", money(invoiceSales.matchedK), " credited to reps as closed won"), invoiceSales.unmatched.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-2 flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Sales persons without a rep:"), invoiceSales.unmatched.map((u) => /* @__PURE__ */ React.createElement(
+    })), activeNav === "Team Performance" && (invoiceSales.matchedCount > 0 || invoiceSales.unmatched.length > 0) && /* @__PURE__ */ React.createElement("div", { className: `mb-4 p-3.5 rounded-2xl border text-xs shrink-0 ${dark ? "bg-[#181919] border-zinc-800" : "bg-white border-[#E6E8E5]"}` }, /* @__PURE__ */ React.createElement("div", { className: "font-semibold" }, "Books invoices \xB7 ", timeframe, ": ", invoiceSales.matchedCount, " invoice", invoiceSales.matchedCount === 1 ? "" : "s", ", ", CUR.sym, Math.round(invoiceSales.matchedK), "k credited to reps as closed won"), invoiceSales.unmatched.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "mt-2 flex flex-wrap items-center gap-2" }, /* @__PURE__ */ React.createElement("span", { className: "text-zinc-400" }, "Sales persons without a rep:"), invoiceSales.unmatched.map((u) => /* @__PURE__ */ React.createElement(
       "button",
       {
         key: u.label,
@@ -2791,7 +2871,9 @@ function App() {
       " (",
       u.count,
       " \xB7 ",
-      money(u.k), ")"
+      CUR.sym,
+      Math.round(u.k),
+      "k)"
     )))), activeNav === "Team Performance" && activeTab === "Leaderboard" && (computedReps.length === 0 ? /* @__PURE__ */ React.createElement(
       EmptyStateCard,
       {
@@ -2825,7 +2907,7 @@ function App() {
         reps: filteredReps,
         timeframe,
         onUpdateQuota: (repId, newPeriodQuotaK) => {
-          const normalizedQuarterQuota = Math.max(1e-3, exact(newPeriodQuotaK / timeframeFactor));
+          const normalizedQuarterQuota = Math.max(1, Math.round(newPeriodQuotaK / timeframeFactor));
           setAppState((prev) => ({
             ...prev,
             reps: prev.reps.map((r) => r.id === repId ? { ...r, quotaK: normalizedQuarterQuota } : r)
@@ -2904,7 +2986,7 @@ function App() {
     ), activeNav === "Companies" && /* @__PURE__ */ React.createElement(
       CompaniesModule,
       {
-        companies: appState.companies,
+        companies: companiesWithBooks,
         repsById,
         onSelectCompany: (company) => setDrawerState({ type: "company", company }),
         onOpenCreate: openCreateModal,
@@ -2914,6 +2996,7 @@ function App() {
       DealsPipelineModule,
       {
         deals: appState.deals,
+        invoices: pipelineInvoices,
         repsById,
         onAdvanceStage: (dealId, nextStage) => {
           setAppState((prev) => ({
@@ -3125,7 +3208,7 @@ function App() {
         className: `w-full px-3 py-2 rounded-xl border outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
       },
       ["East", "West", "Central", "South", "North", "EMEA", "APAC"].map((reg) => /* @__PURE__ */ React.createElement("option", { key: reg, value: reg }, reg))
-    )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Quarterly Quota (", CUR.code, ") *"), /* @__PURE__ */ React.createElement(
+    )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Quarterly Quota (", CUR.code, " k) *"), /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "number",
@@ -3134,10 +3217,10 @@ function App() {
         step: "any",
         value: fQuotaOrValue,
         onChange: (e) => setFQuotaOrValue(e.target.value),
-        placeholder: "500000",
+        placeholder: "e.g. 500",
         className: `w-full px-3 py-2 rounded-xl border outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
       }
-    ))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Closed Won (", CUR.code, ")"), /* @__PURE__ */ React.createElement(
+    ))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Closed Won (", CUR.code, " k)"), /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "number",
@@ -3190,7 +3273,7 @@ function App() {
         placeholder: "e.g. Acme Corp",
         className: `w-full px-3 py-2 rounded-xl border outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
       }
-    ))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Value (", CUR.code, ") *"), /* @__PURE__ */ React.createElement(
+    ))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Value (", CUR.code, " k) *"), /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "number",
@@ -3199,7 +3282,7 @@ function App() {
         step: "any",
         value: fQuotaOrValue,
         onChange: (e) => setFQuotaOrValue(e.target.value),
-        placeholder: "120000",
+        placeholder: "120",
         className: `w-full px-3 py-2 rounded-xl border outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
       }
     )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "Stage"), /* @__PURE__ */ React.createElement(
@@ -3311,7 +3394,7 @@ function App() {
         className: `w-full px-3 py-2 rounded-xl border outline-none ${dark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-[#FAFBF9] border-[#E5E7E5]"}`
       },
       ["Enterprise", "Mid-Market", "Growth"].map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, t))
-    )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "ARR (", CUR.code, ")"), /* @__PURE__ */ React.createElement(
+    )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { className: "block font-medium text-zinc-400 mb-1" }, "ARR (", CUR.code, " k)"), /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "number",
