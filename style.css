@@ -34,3 +34,26 @@
       to { opacity: 1; transform: translateX(0); }
     }
     .animate-drawer-in { animation: drawerIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    /* Right sidebar: shown only while the signed-in app is on screen */
+    #rs, body:not(:has(#root > *)) #rs-pop { display: none; }
+    body:has(#root > *) #rs { display: block; position: fixed; top: 0; right: 0; bottom: 0; width: 168px; overflow-y: auto; background: #fff; border-left: 1px solid #e2e8f0; padding: 6px; font-family: Cambria, Caladea, Georgia, serif; z-index: 20; }
+    body:has(#root > *) #root { margin-right: 168px; }
+    #rs button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 9px 8px; border-radius: 8px; font-size: 13px; color: #1e293b; cursor: pointer; }
+    #rs button:hover { background: #f1f5f9; }
+    #rs i { font-style: normal; }
+    #rs hr { margin: 10px 0; border: 0; }
+    #rs-pop { position: fixed; right: 178px; top: 80px; width: 300px; max-width: 75vw; z-index: 40; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 20px 40px #0003; padding: 14px; color: #1e293b; }
+    #rs-pop[hidden] { display: none; }
+    #rs-pop div { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    #rs-pop textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; }
+    body:has(#root > .bg-\[\#0F1010\]) #rs { background: #181919; border-color: #27272a; }
+    body:has(#root > .bg-\[\#0F1010\]) #rs button { color: #f4f4f5; }
+    body:has(#root > .bg-\[\#0F1010\]) #rs button:hover { background: #27272a; }
+    @media (max-width: 900px) {
+      body:has(#root > *) #rs { width: 46px; }
+      body:has(#root > *) #root { margin-right: 46px; }
+      #rs span { display: none; }
+      #rs-pop { right: 54px; }
+    }
+    @media print { body #rs { display: none !important; } body #root { margin-right: 0 !important; } }

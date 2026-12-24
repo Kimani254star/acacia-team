@@ -12,10 +12,42 @@
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesk:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Figtree:wght@400;500;600;700&family=Fira+Code:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400..700&family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Sora:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@500;600;700&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif:wght@400;600;700&family=Nunito:wght@400;600;700&family=Open+Sans:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Quicksand:wght@400;600;700&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="config.js"></script>
-  <link rel="stylesheet" href="style.css?v=1" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 <body class="min-h-screen bg-[#F4F5F2] text-[#141514] selection:bg-[#8BE0B0]/40">
   <div id="root"></div>
+  <aside id="rs"><button type="button" data-rs="note" title="Acacia Notebook"><i>📔</i><span>Acacia Notebook</span></button><button type="button" data-rs="web" title="Webinars"><i>🎥</i><span>Webinars</span></button><button type="button" data-rs="team" title="Team Status"><i>💬</i><span>Team Status</span></button><button type="button" data-rs="https://acacia-meet.vercel.app/" title="Acacia Meet"><i>📹</i><span>Acacia Meet</span></button><button type="button" data-rs="support" title="Support Hub"><i>🎧</i><span>Support Hub</span></button><button type="button" data-rs="org" title="Organization Details"><i>🏢</i><span>Organization Details</span></button><hr><button type="button" data-rs="https://docs.google.com/" title="Google Docs"><i>📄</i><span>Google Docs</span></button><button type="button" data-rs="https://sheets.google.com/" title="Google Sheets"><i>📊</i><span>Google Sheets</span></button><button type="button" data-rs="https://photos.google.com/" title="Google Photos"><i>🖼️</i><span>Google Photos</span></button><button type="button" data-rs="https://calendar.google.com/" title="Google Calendar"><i>📅</i><span>Google Calendar</span></button></aside><div id="rs-pop" hidden><div><b></b><button type="button" id="rs-x">✕</button></div><textarea rows="8"></textarea><small>Saved in this browser only.</small></div>
+  <!-- Right sidebar (same items as Logistics) -->
+  <script>
+  (function () {
+    var pop = document.getElementById('rs-pop'), box = pop.querySelector('textarea'), note = pop.querySelector('small'), key = '';
+    var titles = { note: 'Acacia Notebook', web: 'Webinars', team: 'Team Status', org: 'Organization Details' };
+    var hints = { note: 'Write a note…', web: 'List your webinars: date, time, link', team: 'What is your team working on?' };
+    function user() { return (window.AcxTeamSync && window.AcxTeamSync.user()) || {}; }
+    window.ACX_APP = 'Team';
+    window.acxSession = function () { var u = user(); return u.companyId ? { companyId: u.companyId, obj: u } : null; };
+    document.getElementById('rs').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-rs]');
+      if (!b) return;
+      var v = b.dataset.rs, u = user();
+      if (v.indexOf('https') === 0) return window.open(v, '_blank', 'noopener');
+      if (v === 'support') { pop.hidden = true; return window.acxOpenSupportPanel && window.acxOpenSupportPanel(); }
+      pop.querySelector('b').textContent = titles[v];
+      var org = v === 'org';
+      box.readOnly = org;
+      note.textContent = org ? '' : 'Saved in this browser only.';
+      key = org ? '' : 'acx-team-' + v + '-' + (u.companyId || '');
+      box.placeholder = hints[v] || '';
+      if (org) box.value = 'Company: ' + (u.companyName || '-') + '\nName: ' + (u.name || '-') + '\nEmail: ' + (u.email || '-') + '\nRole: ' + (u.role || '-');
+      else try { box.value = localStorage.getItem(key) || ''; } catch (x) { box.value = ''; }
+      pop.hidden = false;
+    });
+    box.addEventListener('input', function () { if (key) try { localStorage.setItem(key, box.value); } catch (x) {} });
+    document.getElementById('rs-x').onclick = function () { pop.hidden = true; };
+  })();
+  </script>
+  <script src="acacia-support.js"></script>
+
 
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
